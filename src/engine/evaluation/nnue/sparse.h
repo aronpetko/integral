@@ -158,7 +158,6 @@ static void SavePermutedNetwork(std::string output) {
   for (int i = 0; i < sorted_neurons.size(); ++i) {
     const int idx = sorted_neurons[i];
 
-    // Copy L1 biases
     permuted_network->feature_biases[i] = network->feature_biases[idx];
     permuted_network->feature_biases[i + arch::kL1Size / 2] =
         network->feature_biases[idx + arch::kL1Size / 2];
@@ -189,6 +188,8 @@ static void SavePermutedNetwork(std::string output) {
       }
     }
   }
+
+  permuted_network->threat_weights = network->threat_weights;
 
   // Copy L1 biases (not dependent on L1 neuron permutation)
   for (int bucket = 0; bucket < arch::kOutputBucketCount; ++bucket) {
