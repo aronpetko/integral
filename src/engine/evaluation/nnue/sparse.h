@@ -159,8 +159,8 @@ static void SavePermutedNetwork(std::string output) {
     const int idx = sorted_neurons[i];
 
     permuted_network->feature_biases[i] = network->feature_biases[idx];
-    permuted_network->feature_biases[i + arch::kL1Size / 2] =
-        network->feature_biases[idx + arch::kL1Size / 2];
+    permuted_network->feature_biases[i + kHalfL1] =
+        network->feature_biases[idx + kHalfL1];
 
     // Copy feature weights
     for (int bucket = 0; bucket < arch::kInputBucketCount; ++bucket) {
@@ -169,10 +169,10 @@ static void SavePermutedNetwork(std::string output) {
           for (int square = 0; square < kSquareCount; ++square) {
             permuted_network->feature_weights[bucket][side][piece][square][i] =
                 network->feature_weights[bucket][side][piece][square][idx];
-            permuted_network->feature_weights[bucket][side][piece][square]
-                                             [i + arch::kL1Size / 2] =
+            permuted_network
+                ->feature_weights[bucket][side][piece][square][i + kHalfL1] =
                 network->feature_weights[bucket][side][piece][square]
-                                        [idx + arch::kL1Size / 2];
+                                        [idx + kHalfL1];
           }
         }
       }
@@ -183,13 +183,24 @@ static void SavePermutedNetwork(std::string output) {
       for (int j = 0; j < arch::kL2Size; ++j) {
         permuted_network->l1_weights[bucket][j][i] =
             network->l1_weights[bucket][idx][j];
-        permuted_network->l1_weights[bucket][j][i + arch::kL1Size / 2] =
-            network->l1_weights[bucket][idx + arch::kL1Size / 2][j];
+        permuted_network->l1_weights[bucket][j][i + kHalfL1] =
+            network->l1_weights[bucket][idx + kHalfL1][j];
       }
     }
   }
 
-  permuted_network->threat_weights = network->threat_weights;
+  // Threat weights share the L1 neuron axis with the feature weights (the two
+  // accumulators are summed per-neuron), so their columns have to ride along
+  // with the same permutation
+  for (int t = 0; t < arch::kThreatFeatureCount; ++t) {
+    const auto& src = network->threat_weights[t];
+    auto& dst = permuted_network->threat_weights[t];
+    for (int i = 0; i < kHalfL1; ++i) {
+      const int idx = sorted_neurons[i];
+      dst[i] = src[idx];
+      dst[i + kHalfL1] = src[idx + kHalfL1];
+    }
+  }
 
   // Copy L1 biases (not dependent on L1 neuron permutation)
   for (int bucket = 0; bucket < arch::kOutputBucketCount; ++bucket) {
