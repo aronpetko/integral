@@ -39,7 +39,7 @@ Score Evaluate(Board &board) {
   auto &state = board.GetState();
   auto &accumulator = *board.GetAccumulator();
 
-  accumulator.ApplyChanges();
+  accumulator.ApplyChanges(state);
   const auto bucket = accumulator.GetOutputBucket(state);
 
   constexpr int kFtShift = 9;
@@ -52,23 +52,29 @@ Score Evaluate(Board &board) {
 
   const auto quantise_vector = simd::Set<I16>(arch::kFtQuantization);
 
-  std::array<U16, arch::kL1Size / 4> nnz_indices{};
+  std::array<U16, arch::kL1Size / 4> nnz_indices;
   int nnz_count = 0;
   auto nnz_base = simd::Zero<U16, 8>();
   const auto lookup_increment = simd::Set<U16, 8>(8);
 
   // Activate the feature layer neurons
-  alignas(simd::kAlignment) std::array<U8, arch::kL1Size> feature_output{};
+  alignas(simd::kAlignment) std::array<U8, arch::kL1Size> feature_output;
   for (int them = 0; them <= 1; them++) {
-    const auto &stm_accumulator = accumulator[state.turn ^ them];
+    const auto perspective = static_cast<Color>(state.turn ^ them);
+    const auto &stm_accumulator = accumulator[perspective];
+    // The 50mr feature is a single row rather than an accumulated sum, so it's
+    // read here instead of being folded into the accumulator
+    const I16 *hmc = accumulator.HmcRow(perspective, state.fifty_moves_clock);
     for (int i = 0; i < arch::kL1Size / 2; i += kI8Lanes) {
       // Clip first accumulator values
       const auto accumulator_value =
           simd::Load<I16>(&stm_accumulator.psqt[i]) +
-          simd::Load<I16>(&stm_accumulator.threat[i]);
+          simd::Load<I16>(&stm_accumulator.threat[i]) +
+          simd::Load<I16>(&hmc[i]);
       const auto pair_accumulator_value =
           simd::Load<I16>(&stm_accumulator.psqt[i + arch::kL1Size / 2]) +
-          simd::Load<I16>(&stm_accumulator.threat[i + arch::kL1Size / 2]);
+          simd::Load<I16>(&stm_accumulator.threat[i + arch::kL1Size / 2]) +
+          simd::Load<I16>(&hmc[i + arch::kL1Size / 2]);
 
       const auto clipped_value =
           simd::Clip(accumulator_value, arch::kFtQuantization);
@@ -78,12 +84,14 @@ Score Evaluate(Board &board) {
       // Clip second accumulator values
       const auto accumulator_value1 =
           simd::Load<I16>(&stm_accumulator.psqt[i + kI16Lanes]) +
-          simd::Load<I16>(&stm_accumulator.threat[i + kI16Lanes]);
+          simd::Load<I16>(&stm_accumulator.threat[i + kI16Lanes]) +
+          simd::Load<I16>(&hmc[i + kI16Lanes]);
       const auto pair_accumulator_value1 =
           simd::Load<I16>(
               &stm_accumulator.psqt[i + arch::kL1Size / 2 + kI16Lanes]) +
           simd::Load<I16>(
-              &stm_accumulator.threat[i + arch::kL1Size / 2 + kI16Lanes]);
+              &stm_accumulator.threat[i + arch::kL1Size / 2 + kI16Lanes]) +
+          simd::Load<I16>(&hmc[i + arch::kL1Size / 2 + kI16Lanes]);
       const auto clipped_value1 =
           simd::Clip(accumulator_value1, arch::kFtQuantization);
       const auto clipped_pair_value1 =
@@ -181,7 +189,7 @@ Score Evaluate(Board &board) {
                          arch::kL1Quantization);
   const auto l1_multiplier_vector = simd::Set<float>(kL1Normalization);
 
-  alignas(simd::kAlignment) std::array<float, arch::kL2Size> l1_output{};
+  alignas(simd::kAlignment) std::array<float, arch::kL2Size> l1_output;
   for (int i = 0; i < arch::kL2Size; i += kF32Lanes) {
     const auto bias_vector =
         simd::AsVector<float>(&network->l1_biases[bucket][i]);
@@ -234,13 +242,16 @@ Score Evaluate(Board &board) {
   // Activate the feature layer via pair-wise CReLU multiplication
   std::array<U8, arch::kL1Size> feature_output{};
   for (int them = 0; them <= 1; them++) {
-    const auto &stm_accumulator = accumulator[state.turn ^ them];
+    const auto perspective = static_cast<Color>(state.turn ^ them);
+    const auto &stm_accumulator = accumulator[perspective];
+    const I16 *hmc = accumulator.HmcRow(perspective, state.fifty_moves_clock);
     for (int i = 0; i < arch::kL1Size / 2; i++) {
-      const auto first_val =
-          CReLU(stm_accumulator.psqt[i] + stm_accumulator.threat[i]);
+      const auto first_val = CReLU(static_cast<I16>(
+          stm_accumulator.psqt[i] + stm_accumulator.threat[i] + hmc[i]));
       const auto second_val =
-          CReLU(stm_accumulator.psqt[i + arch::kL1Size / 2] +
-                stm_accumulator.threat[i + arch::kL1Size / 2]);
+          CReLU(static_cast<I16>(stm_accumulator.psqt[i + arch::kL1Size / 2] +
+                                 stm_accumulator.threat[i + arch::kL1Size / 2] +
+                                 hmc[i + arch::kL1Size / 2]));
 
       const auto product = (first_val * second_val) >> 9;
       feature_output[i + them * arch::kL1Size / 2] = static_cast<U8>(product);

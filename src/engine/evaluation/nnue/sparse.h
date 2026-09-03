@@ -162,19 +162,28 @@ static void SavePermutedNetwork(std::string output) {
     permuted_network->feature_biases[i + kHalfL1] =
         network->feature_biases[idx + kHalfL1];
 
-    // Copy feature weights
+    // Copy feature weights. RawNetwork keeps each king bucket's piece rows and
+    // 50mr rows interleaved, matching the trainer's output.
     for (int bucket = 0; bucket < arch::kInputBucketCount; ++bucket) {
+      auto& raw_bucket = permuted_network->input_buckets[bucket];
       for (int side = 0; side <= 1; ++side) {
         for (int piece = 0; piece < kNumPieceTypes; ++piece) {
           for (int square = 0; square < kSquareCount; ++square) {
-            permuted_network->feature_weights[bucket][side][piece][square][i] =
+            raw_bucket.feature_weights[side][piece][square][i] =
                 network->feature_weights[bucket][side][piece][square][idx];
-            permuted_network
-                ->feature_weights[bucket][side][piece][square][i + kHalfL1] =
+            raw_bucket.feature_weights[side][piece][square][i + kHalfL1] =
                 network->feature_weights[bucket][side][piece][square]
                                         [idx + kHalfL1];
           }
         }
+      }
+
+      // The 50mr rows are summed into the same neurons, so they ride along with
+      // the same permutation
+      for (int hmc = 0; hmc < arch::kHmcBucketCount; ++hmc) {
+        raw_bucket.hmc_weights[hmc][i] = network->hmc_weights[bucket][hmc][idx];
+        raw_bucket.hmc_weights[hmc][i + kHalfL1] =
+            network->hmc_weights[bucket][hmc][idx + kHalfL1];
       }
     }
 

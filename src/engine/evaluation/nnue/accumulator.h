@@ -15,11 +15,10 @@ struct AccumulatorEntry {
   PsqtAccumulatorChange psqt_change;
   std::array<Square, 2> kings;
   std::array<bool, 2> updated;
-  // The squares the move into this node changed the occupant of. The threat
-  // rows are rebuilt from this and the two surrounding states when the node is
-  // applied, rather than stored, since one node can hold dozens of rows.
+  // The squares the move into this node changed the occupant of
   BitBoard threat_updated_squares;
-  BoardState state;
+  // The board state this entry's move was made from
+  const BoardState* previous_state;
 };
 
 // Finny table entry: the cached accumulator for one (mirrored, king bucket)
@@ -54,8 +53,9 @@ class Accumulator {
                           Color perspective,
                           bool reset = false);
 
-  void PushChanges(const BoardState& state, PsqtAccumulatorChange& psqt_change);
-  void ApplyChanges();
+  void PushChanges(const BoardState& previous_state,
+                   PsqtAccumulatorChange& psqt_change);
+  void ApplyChanges(const BoardState& current_state);
 
   [[nodiscard]] bool NeedRefresh(Color perspective,
                                  Square old_king,
@@ -70,6 +70,21 @@ class Accumulator {
   }
 
   [[nodiscard]] int GetOutputBucket(const BoardState& state) const;
+
+  [[nodiscard]] const I16* HmcRow(Color perspective, U16 clock) const {
+    alignas(simd::kAlignment) static constexpr std::array<I16, arch::kL1Size>
+        kZeroRow{};
+
+    const int hmc_bucket = HmcBucket(clock);
+    if (hmc_bucket < 0) {
+      return kZeroRow.data();
+    }
+
+    const auto king_square = stack_[head_idx_].kings[perspective];
+    return network
+        ->hmc_weights[GetKingBucket(king_square, perspective)][hmc_bucket]
+        .data();
+  }
 
   [[nodiscard]] PerspectiveView operator[](int perspective) {
     auto& entry = stack_[head_idx_];

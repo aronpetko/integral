@@ -1,6 +1,8 @@
 #ifndef INTEGRAL_PERSPECTIVE_ACCUMULATOR_H
 #define INTEGRAL_PERSPECTIVE_ACCUMULATOR_H
 
+#include <span>
+
 #include "../../../../shared/nnue/definitions.h"
 #include "../../../../shared/simd.h"
 #include "../../../chess/board.h"
@@ -8,7 +10,6 @@
 #include "../../../utils/fused.h"
 #include "../../../utils/list.h"
 #include "nnue.h"
-#include <span>
 
 namespace nnue {
 
@@ -25,6 +26,15 @@ constexpr std::array<int, 64> kKingBucketMap {
 };
 // clang-format on
 
+[[nodiscard]] constexpr int HmcBucket(U16 fifty_moves_clock) {
+  if (fifty_moves_clock < arch::kHmcBucketsStart) {
+    return -1;
+  }
+  const int idx =
+      (fifty_moves_clock - arch::kHmcBucketsStart) / arch::kHmcBucketsStep;
+  return std::min<int>(idx, arch::kHmcBucketCount - 1);
+}
+
 constexpr U8 kBucketDivisor =
     (32 + arch::kOutputBucketCount - 1) / arch::kOutputBucketCount;
 
@@ -38,6 +48,8 @@ template <typename FeaturePolicy>
 class PerspectiveAccumulator {
  public:
   static constexpr int kWidth = FeaturePolicy::kWidth;
+  // The accumulator's storage type and the feature weights' type are
+  // independent: threat rows are I8 while the running sum stays I16.
   using Value = typename FeaturePolicy::Value;
   using Weight = typename FeaturePolicy::Weight;
 
@@ -69,6 +81,16 @@ class PerspectiveAccumulator {
     if (this != &previous) {
       for (int i = 0; i < kWidth; ++i) {
         values_[i] = previous.values_[i];
+      }
+    }
+    // Pair up adds and subs while both are available, so the accumulator is
+    // only read and written back once per group of eight rows
+    for (; num_adds >= 4 && num_subs >= 4; num_adds -= 4, num_subs -= 4) {
+      for (int i = 0; i < kWidth; ++i) {
+        values_[i] += adds[num_adds - 4][i] + adds[num_adds - 3][i] +
+                      adds[num_adds - 2][i] + adds[num_adds - 1][i] -
+                      subs[num_subs - 4][i] - subs[num_subs - 3][i] -
+                      subs[num_subs - 2][i] - subs[num_subs - 1][i];
       }
     }
     for (; num_adds >= 4; num_adds -= 4) {
