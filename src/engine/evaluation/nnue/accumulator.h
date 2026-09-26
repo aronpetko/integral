@@ -71,19 +71,9 @@ class Accumulator {
 
   [[nodiscard]] int GetOutputBucket(const BoardState& state) const;
 
-  [[nodiscard]] const I16* HmcRow(Color perspective, U16 clock) const {
-    alignas(simd::kAlignment) static constexpr std::array<I16, arch::kL1Size>
-        kZeroRow{};
-
-    const int hmc_bucket = HmcBucket(clock);
-    if (hmc_bucket < 0) {
-      return kZeroRow.data();
-    }
-
-    const auto king_square = stack_[head_idx_].kings[perspective];
-    return network
-        ->hmc_weights[GetKingBucket(king_square, perspective)][hmc_bucket]
-        .data();
+  // HMC rows are shared by every king bucket and both perspectives.
+  [[nodiscard]] static const I16* HmcRow(int hmc_row) {
+    return network->hmc_weights[hmc_row].data();
   }
 
   [[nodiscard]] PerspectiveView operator[](int perspective) {

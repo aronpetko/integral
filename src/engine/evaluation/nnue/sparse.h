@@ -162,29 +162,29 @@ static void SavePermutedNetwork(std::string output) {
     permuted_network->feature_biases[i + kHalfL1] =
         network->feature_biases[idx + kHalfL1];
 
-    // Copy feature weights. RawNetwork keeps each king bucket's piece rows and
-    // 50mr rows interleaved, matching the trainer's output.
+    // Copy feature weights
     for (int bucket = 0; bucket < arch::kInputBucketCount; ++bucket) {
-      auto& raw_bucket = permuted_network->input_buckets[bucket];
       for (int side = 0; side <= 1; ++side) {
         for (int piece = 0; piece < kNumPieceTypes; ++piece) {
           for (int square = 0; square < kSquareCount; ++square) {
-            raw_bucket.feature_weights[side][piece][square][i] =
+            permuted_network->feature_weights[bucket][side][piece][square][i] =
                 network->feature_weights[bucket][side][piece][square][idx];
-            raw_bucket.feature_weights[side][piece][square][i + kHalfL1] =
+            permuted_network->feature_weights[bucket][side][piece][square]
+                                             [i + kHalfL1] =
                 network->feature_weights[bucket][side][piece][square]
                                         [idx + kHalfL1];
           }
         }
       }
+    }
 
-      // The 50mr rows are summed into the same neurons, so they ride along with
-      // the same permutation
-      for (int hmc = 0; hmc < arch::kHmcBucketCount; ++hmc) {
-        raw_bucket.hmc_weights[hmc][i] = network->hmc_weights[bucket][hmc][idx];
-        raw_bucket.hmc_weights[hmc][i + kHalfL1] =
-            network->hmc_weights[bucket][hmc][idx + kHalfL1];
-      }
+    // The 50mr rows are summed into the same neurons, so they ride along with
+    // the same permutation. They're shared by every king bucket, and the
+    // runtime-only zero row isn't part of RawNetwork.
+    for (int hmc = 0; hmc < arch::kHmcBucketCount; ++hmc) {
+      permuted_network->hmc_weights[hmc][i] = network->hmc_weights[hmc][idx];
+      permuted_network->hmc_weights[hmc][i + kHalfL1] =
+          network->hmc_weights[hmc][idx + kHalfL1];
     }
 
     // Copy L1 weights with transpose
@@ -201,7 +201,7 @@ static void SavePermutedNetwork(std::string output) {
   // Threat weights share the L1 neuron axis with the feature weights (the two
   // accumulators are summed per-neuron), so their columns have to ride along
   // with the same permutation
-  for (int t = 0; t < arch::kThreatFeatureCount; ++t) {
+  for (int t = 0; t < arch::kThreatPawnPairFeatureCount; ++t) {
     const auto& src = network->threat_weights[t];
     auto& dst = permuted_network->threat_weights[t];
     for (int i = 0; i < kHalfL1; ++i) {
