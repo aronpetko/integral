@@ -42,10 +42,14 @@ inline MultiArray<int, kHalfL1, kHalfL1> activations{};
 //  weights for maximizing sparse efficiency
 static void CountActivations(
     const std::array<U8, arch::kL1Size>& feature_output) {
-  for (int i = 0; i < arch::kL1Size; ++i) {
-    if (!feature_output[i]) continue;
-    for (int j = 0; j < arch::kL1Size; ++j) {
-      activations[i % kHalfL1][j % kHalfL1] += feature_output[j] > 0;
+  static_assert(arch::kL1Size == 2 * kHalfL1);
+  for (int i = 0; i < kHalfL1; ++i) {
+    const U32 times =
+        (feature_output[i] != 0) + (feature_output[i + kHalfL1] != 0);
+    if (!times) continue;
+    for (int j = 0; j < kHalfL1; ++j) {
+      activations[i][j] += times * ((feature_output[j] != 0) +
+                                    (feature_output[j + kHalfL1] != 0));
     }
   }
 }
@@ -169,8 +173,8 @@ static void SavePermutedNetwork(std::string output) {
           for (int square = 0; square < kSquareCount; ++square) {
             permuted_network->feature_weights[bucket][side][piece][square][i] =
                 network->feature_weights[bucket][side][piece][square][idx];
-            permuted_network->feature_weights[bucket][side][piece][square]
-                                             [i + kHalfL1] =
+            permuted_network
+                ->feature_weights[bucket][side][piece][square][i + kHalfL1] =
                 network->feature_weights[bucket][side][piece][square]
                                         [idx + kHalfL1];
           }
