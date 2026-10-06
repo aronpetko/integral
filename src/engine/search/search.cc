@@ -593,8 +593,8 @@ Score Searcher::PVSearch(Thread &thread,
   // Probe the Syzygy table bases
   int syzygy_min_score = -kMateScore, syzygy_max_score = kMateScore;
   if (syzygy::enabled && !in_root && !stack->excluded_tt_move &&
-      state.Occupied().PopCount() <= 7 && depth >= syzygy::probe_depth &&
-      state.fifty_moves_clock == 0 &&
+      state.Occupied().PopCount() <= syzygy::MaximumPieces() &&
+      depth >= syzygy::probe_depth && state.fifty_moves_clock == 0 &&
       !state.castle_rights.CanCastle(state.turn) &&
       !state.castle_rights.CanCastle(FlipColor(state.turn))) {
     const auto tb_result = syzygy::ProbePosition(state);
@@ -960,6 +960,22 @@ Score Searcher::PVSearch(Thread &thread,
           !board.MoveGivesDirectCheck(move)) {
         move_picker.SkipQuiets();
         continue;
+      }
+
+      // Bad Noisy Futility Pruning: Stop searching losing captures at
+      // near-leaf nodes when even winning the captured piece can't raise alpha
+      if (move_picker.GetStage() == MovePicker::Stage::kBadNoisys &&
+          move.GetType() != MoveType::kPromotion && !stack->in_check &&
+          lmr_depth <= kBadNoisyFutPruneDepth) {
+        const auto captured =
+            move.IsEnPassant(state) ? kPawn : state.GetPieceType(move.GetTo());
+        const int futility_score =
+            stack->static_eval + kBadNoisyFutMarginBase +
+            *eval::kSeePieceScores[captured] +
+            kBadNoisyFutMarginMult * lmr_fractional_depth / kLmrDepthScale;
+        if (futility_score <= alpha) {
+          continue;
+        }
       }
 
       // History Pruning: Prune moves with a low history score moves at
