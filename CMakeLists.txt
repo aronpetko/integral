@@ -10,6 +10,9 @@ include(CheckCXXCompilerFlag)
 include(CheckCXXSourceRuns)
 include(CheckIPOSupported)
 
+# For clangd
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # Build options for different architectures
 set(BUILD_NATIVE ON)
 option(BUILD_NATIVE "Build with native optimizations" ON)
@@ -21,7 +24,7 @@ option(BUILD_SSE41_POPCNT "Build with SSE4.1 + POPCNT optimizations" OFF)
 option(BUILD_DEBUG "Build with debug information" OFF)
 
 # Allow user to specify EVALFILE through CMake
-set(NETWORK_NAME 1024)
+set(NETWORK_NAME vine-wdl-filter)
 set(EVALFILE "${EVALFILE}" CACHE STRING "Path to the evaluation (.nnue) file")
 set(NNUE_URL "https://github.com/aronpetko/integral-networks/releases/download/${NETWORK_NAME}/${NETWORK_NAME}.nnue")
 set(NNUE_PATH "${PROJECT_SOURCE_DIR}/${NETWORK_NAME}.nnue")
@@ -213,6 +216,29 @@ add_executable(integral ${SOURCES}
 
 # Make sure main build depends on this
 add_dependencies(integral run_preprocess)
+
+# NUMA thread pinning
+option(USE_NUMA "Pin search threads to NUMA nodes when available" ON)
+if (USE_NUMA)
+    if (WIN32)
+        set(NUMA_FOUND ON)
+    else ()
+        include(CheckIncludeFileCXX)
+        check_include_file_cxx(numa.h HAVE_NUMA_H)
+        find_library(NUMA_LIBRARY numa)
+        if (HAVE_NUMA_H AND NUMA_LIBRARY)
+            set(NUMA_FOUND ON)
+            target_link_libraries(integral PRIVATE ${NUMA_LIBRARY})
+        endif ()
+    endif ()
+
+    if (NUMA_FOUND)
+        target_compile_definitions(integral PRIVATE USE_NUMA)
+        message(STATUS "NUMA support enabled")
+    else ()
+        message(STATUS "libnuma not found, building without NUMA support")
+    endif ()
+endif ()
 
 # Profile-guided optimization: build with GENERATE, run the pgo_profile target, then rebuild with USE
 set(PGO_MODE OFF CACHE STRING "Profile-guided optimization stage (OFF, GENERATE, USE)")
