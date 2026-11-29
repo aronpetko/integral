@@ -3,9 +3,12 @@
 
 #include <array>
 
+#include "../../../../../../shared/simd.h"
 #include "../../../../../utils/types.h"
 
 namespace nnue::geometry {
+
+using Vector = simd::Vector<U8, kSquareCount>;
 
 // Single-bit-per-piece-type flags, used to build compact masks of
 // "which piece types can be responsible for this kind of attack".

@@ -98,11 +98,6 @@ constexpr std::array<Square, 4> kRookCastleTargets = {
     Squares::kF1, Squares::kD1, Squares::kF8, Squares::kD8};
 
 struct BoardState {
-  static constexpr int kMailboxColorShift = 3;
-  static constexpr U8 kMailboxTypeMask = (1 << kMailboxColorShift) - 1;
-  static constexpr U8 kEmptySquare =
-      PieceType::kNone | kNoColor << kMailboxColorShift;
-
   BoardState()
       : turn(Color::kWhite),
         fifty_moves_clock(0),
@@ -115,19 +110,20 @@ struct BoardState {
         checkers(0ULL),
         pinned({}),
         half_moves(0) {
-    mailbox.fill(kEmptySquare);
+    mailbox.fill(Piece::kNoPiece);
   }
 
   template <bool update_key = true>
   void PlacePiece(Square square, PieceType piece_type, Color color) {
+    const auto colored_piece = PieceFromTypeAndColor(piece_type, color);
+
     // Add the piece to the bitboards and mailbox
     piece_bbs[piece_type].SetBit(square);
     side_bbs[color].SetBit(square);
-    mailbox[square] = ToMailbox(piece_type, color);
+    mailbox[square] = colored_piece;
 
     // Insert the piece to the hash
     if constexpr (update_key) {
-      const int colored_piece = piece_type * 2 + color;
       zobrist_key ^= zobrist::pieces[colored_piece][square];
 
       if (piece_type == PieceType::kPawn) {
@@ -151,11 +147,13 @@ struct BoardState {
 
   template <bool update_key = true>
   void RemovePiece(Square square, Color color) {
-    const auto piece_type = GetPieceType(square);
+    auto &colored_piece = mailbox[square];
+    assert(color == ColorFromColoredPiece(colored_piece));
+
+    const auto piece_type = TypeFromColoredPiece(colored_piece);
 
     // Remove the piece from the hash
     if constexpr (update_key) {
-      const int colored_piece = piece_type * 2 + color;
       zobrist_key ^= zobrist::pieces[colored_piece][square];
 
       if (piece_type == PieceType::kPawn) {
@@ -180,26 +178,19 @@ struct BoardState {
     // Clear the piece from the bitboards
     piece_bbs[piece_type].ClearBit(square);
     side_bbs[color].ClearBit(square);
-
-    mailbox[square] = kEmptySquare;
+    colored_piece = Piece::kNoPiece;
   }
 
   [[nodiscard]] constexpr Color GetPieceColor(U8 square) const {
-    return static_cast<Color>(mailbox[square] >> kMailboxColorShift);
+    return ColorFromColoredPiece(mailbox[square]);
   }
 
   [[nodiscard]] constexpr PieceType GetPieceType(U8 square) const {
-    return static_cast<PieceType>(mailbox[square] & kMailboxTypeMask);
+    return TypeFromColoredPiece(mailbox[square]);
   }
 
-  [[nodiscard]] static constexpr U8 ToMailbox(PieceType piece_type,
-                                              Color color) {
-    return piece_type | color << kMailboxColorShift;
-  }
-
-  [[nodiscard]] constexpr int GetPieceAndColor(U8 square) const {
-    const auto piece = GetPieceType(square);
-    return piece != PieceType::kNone ? piece * 2 + GetPieceColor(square) : -1;
+  [[nodiscard]] constexpr Piece GetColoredPiece(U8 square) const {
+    return mailbox[square];
   }
 
   [[nodiscard]] constexpr bool PieceExists(Square square) const {
@@ -283,7 +274,7 @@ struct BoardState {
 
   std::array<BitBoard, kNumPieceTypes> piece_bbs;
   std::array<BitBoard, 2> side_bbs;
-  std::array<U8, kSquareCount> mailbox;
+  std::array<Piece, kSquareCount> mailbox;
   Color turn;
   Square en_passant;
   U16 fifty_moves_clock;
