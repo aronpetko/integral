@@ -65,10 +65,10 @@ void ThreatAccumulatorChange::PushFocusThreats(
     // The focus square
     Square focus_square) {
 #if BUILD_HAS_AVX512VBMI
-  if (!br) return;
-
   static_assert(sizeof(ThreatChangeInfo) == sizeof(U32));
   assert(std::popcount(br) <= 8);
+
+  if (!br) return;
 
   const auto compress = [br](geometry::Vector v) {
     return std::bit_cast<simd::Vector<U32, 8>>(
@@ -157,6 +157,39 @@ void ThreatAccumulatorChange::PushDiscoveredThreats(
     geometry::BitRays sliders,
     // The bitset of victims
     geometry::BitRays victims) {
+#if BUILD_HAS_AVX512VBMI
+  static_assert(sizeof(ThreatChangeInfo) == sizeof(U32));
+  assert(std::popcount(sliders) == std::popcount(victims) &&
+         std::popcount(sliders) <= 8);
+
+  if (!sliders) return;
+
+  const auto flip = [](geometry::Vector v_) {
+    const auto v = std::bit_cast<__m512i>(v_);
+    return std::bit_cast<geometry::Vector>(
+        _mm512_shuffle_i64x2(v, v, 0b01001110));
+  };
+
+  const auto compress = [](U64 m, geometry::Vector v) {
+    return std::bit_cast<simd::Vector<U32, 8>>(
+        _mm256_cvtepu8_epi32(_mm512_castsi512_si128(
+            _mm512_maskz_compress_epi8(m, std::bit_cast<__m512i>(v)))));
+  };
+
+  const auto slider_squares = compress(sliders, squares);
+  const auto slider_pieces = compress(sliders, pieces);
+  const auto victim_squares = compress(victims, flip(squares));
+  const auto victim_pieces = compress(victims, flip(pieces));
+
+  const auto to_write = slider_squares << 24 | victim_squares << 16 |
+                        slider_pieces << 4 | victim_pieces;
+
+  (kAddChange ? threat_adds : threat_subs)
+      .UnsafeWrite([&](ThreatChangeInfo* ptr) {
+        _mm256_storeu_si256((__m256i*)ptr, to_write);
+        return std::popcount(sliders);
+      });
+#else
   for (; sliders && victims; sliders &= sliders - 1, victims &= victims - 1) {
     int slider_index = std::countr_zero(sliders);
     int victim_index = (std::countr_zero(victims) + 32) % 64;
@@ -167,6 +200,7 @@ void ThreatAccumulatorChange::PushDiscoveredThreats(
                          static_cast<Piece>(pieces[slider_index]),
                          static_cast<Piece>(pieces[victim_index])});
   }
+#endif
 }
 
 template void ThreatAccumulatorChange::PushDiscoveredThreats<false>(
