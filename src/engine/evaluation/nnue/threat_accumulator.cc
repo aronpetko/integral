@@ -69,24 +69,18 @@ void ThreatAccumulatorChange::PushFocusThreats(
 
     switch (kThreatDirection) {
       case ThreatDirection::Incoming:
-        if (HasThreatFeatures(
-                TypeFromColoredPiece(static_cast<Piece>(pieces[index])),
-                TypeFromColoredPiece(focus_piece)))
-          PushChangeInfo<kPutPiece>(
-              {.attacker_square = squares[index],
-               .victim_square = focus_square,
-               .pair = threats::PackThreatPair(
-                   static_cast<Piece>(pieces[index]), focus_piece)});
+        PushChangeInfo<kPutPiece>(
+            {.attacker_square = squares[index],
+             .victim_square = focus_square,
+             .pair = threats::PackThreatPair(static_cast<Piece>(pieces[index]),
+                                             focus_piece)});
         break;
       case ThreatDirection::Outgoing:
-        if (HasThreatFeatures(
-                TypeFromColoredPiece(focus_piece),
-                TypeFromColoredPiece(static_cast<Piece>(pieces[index]))))
-          PushChangeInfo<kPutPiece>(
-              {.attacker_square = focus_square,
-               .victim_square = squares[index],
-               .pair = threats::PackThreatPair(
-                   focus_piece, static_cast<Piece>(pieces[index]))});
+        PushChangeInfo<kPutPiece>(
+            {.attacker_square = focus_square,
+             .victim_square = squares[index],
+             .pair = threats::PackThreatPair(
+                 focus_piece, static_cast<Piece>(pieces[index]))});
         break;
     }
   }
@@ -135,15 +129,11 @@ void ThreatAccumulatorChange::PushDiscoveredThreats(
     int slider_index = std::countr_zero(sliders);
     int victim_index = (std::countr_zero(victims) + 32) % 64;
 
-    if (HasThreatFeatures(
-            TypeFromColoredPiece(static_cast<Piece>(pieces[slider_index])),
-            TypeFromColoredPiece(static_cast<Piece>(pieces[victim_index]))))
-      PushChangeInfo<kAddChange>(
-          {.attacker_square = squares[slider_index],
-           .victim_square = squares[victim_index],
-           .pair = threats::PackThreatPair(
-               static_cast<Piece>(pieces[slider_index]),
-               static_cast<Piece>(pieces[victim_index]))});
+    PushChangeInfo<kAddChange>({.attacker_square = squares[slider_index],
+                                .victim_square = squares[victim_index],
+                                .pair = threats::PackThreatPair(
+                                    static_cast<Piece>(pieces[slider_index]),
+                                    static_cast<Piece>(pieces[victim_index]))});
   }
 }
 

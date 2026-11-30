@@ -46,7 +46,7 @@ inline Vector TranslateColoredPiecesToBits(Vector pieces) noexcept {
       0,
   };
 
-  return simd::PermuteBytes<64>(lut, pieces);
+  return simd::PermuteBytes(lut, pieces);
 }
 
 // Given a "focus" square, which byte-slot in the ray-vector layout does square
@@ -88,7 +88,8 @@ inline constexpr auto kPermutation = ComputePermutation();
 // of the vector would be at square squares[i] on the chess board.
 inline Vector PermuteMailbox(
     Vector squares, const std::array<Piece, kSquareCount>& mailbox) noexcept {
-  return simd::PermuteBytes<64>(std::bit_cast<Vector>(mailbox), squares);
+  return simd::PermuteBytes(
+      std::bit_cast<Vector>(mailbox), squares, Piece::kNoPiece);
 }
 
 // The "ray-vector" format. One square's full super-piece attack

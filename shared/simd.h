@@ -627,165 +627,166 @@ template <int kShift>
 template <std::size_t N>
 [[nodiscard]] inline U64 NonZeroMask(Vector<U8, N> v) {
   static_assert(N > 0 && N <= 64);
-  // #if BUILD_HAS_AVX512
-  //   if constexpr (N == 64)
-  //     return _mm512_test_epi8_mask(std::bit_cast<__m512i>(v),
-  //                                  std::bit_cast<__m512i>(v));
-  // #endif
-  // #if BUILD_HAS_AVX2
-  //   if constexpr (N == 32)
-  //     return ~_mm256_movemask_epi8(
-  //         _mm256_cmpeq_epi8(std::bit_cast<__m256i>(v),
-  //         _mm256_setzero_si256()));
-  // #endif
-  // #if BUILD_HAS_SSE41
-  //   if constexpr (N == 16)
-  //     return ~_mm_movemask_epi8(
-  //         _mm_cmpeq_epi8(std::bit_cast<__mi128>(v), _mm_setzero_si128()));
-  // #endif
-  // #if BUILD_HAS_NEON
-  //   if constexpr (N == 16) {
-  //     constexpr uint8x16_t kLaneBits{0x01,
-  //                                    0x02,
-  //                                    0x04,
-  //                                    0x08,
-  //                                    0x10,
-  //                                    0x20,
-  //                                    0x40,
-  //                                    0x80,
-  //                                    0x01,
-  //                                    0x02,
-  //                                    0x04,
-  //                                    0x08,
-  //                                    0x10,
-  //                                    0x20,
-  //                                    0x40,
-  //                                    0x80};
-  //     uint8x16_t x = std::bit_cast<uint8x16_t>(v);
-  //     uint8x16_t mask = vtstq_u8(x, x) & kLaneBits;
-  //     return static_cast<u16>(vaddv_u8(vget_high_u8(mask))) << 8 |
-  //            vaddv_u8(vget_low_u8(mask));
-  //   }
-  // #endif
-  // #if BUILD_HAS_AVX512 || BUILD_HAS_AVX2 || BUILD_HAS_SSE41 || BUILD_HAS_NEON
-  //   else {
-  //     return NonZeroMask(UpperHalf(v)) << (N / 2) |
-  //     NonZeroMask(LowerHalf(v));
-  //   }
-  // #else
+#if BUILD_HAS_AVX512
+  if constexpr (N == 64)
+    return _mm512_test_epi8_mask(std::bit_cast<__m512i>(v),
+                                 std::bit_cast<__m512i>(v));
+#endif
+#if BUILD_HAS_AVX2
+  if constexpr (N == 32)
+    return ~_mm256_movemask_epi8(
+        _mm256_cmpeq_epi8(std::bit_cast<__m256i>(v), _mm256_setzero_si256()));
+#endif
+#if BUILD_HAS_SSE41
+  if constexpr (N == 16)
+    return ~_mm_movemask_epi8(
+        _mm_cmpeq_epi8(std::bit_cast<__m128i>(v), _mm_setzero_si128()));
+#endif
+#if BUILD_HAS_NEON
+  if constexpr (N == 16) {
+    constexpr uint8x16_t kLaneBits{0x01,
+                                   0x02,
+                                   0x04,
+                                   0x08,
+                                   0x10,
+                                   0x20,
+                                   0x40,
+                                   0x80,
+                                   0x01,
+                                   0x02,
+                                   0x04,
+                                   0x08,
+                                   0x10,
+                                   0x20,
+                                   0x40,
+                                   0x80};
+    uint8x16_t x = std::bit_cast<uint8x16_t>(v);
+    uint8x16_t mask = vtstq_u8(x, x) & kLaneBits;
+    return static_cast<u16>(vaddv_u8(vget_high_u8(mask))) << 8 |
+           vaddv_u8(vget_low_u8(mask));
+  }
+#endif
+#if BUILD_HAS_AVX512 || BUILD_HAS_AVX2 || BUILD_HAS_SSE41 || BUILD_HAS_NEON
+  else {
+    return NonZeroMask<N / 2>(UpperHalf(v)) << (N / 2) |
+           NonZeroMask<N / 2>(LowerHalf(v));
+  }
+#else
   U64 mask = 0;
   for (std::size_t i = 0; i < N; ++i) mask |= U64(v[i] != 0) << i;
   return mask;
-  // #endif
+#endif
 }
 
-template <std::size_t N>
-inline Vector<U8, N> PermuteBytes(Vector<U8, N> table, Vector<U8, N> indices);
-template <std::size_t N>
-inline Vector<U8, N> PermuteBytes(Vector<U8, N> table0,
-                                  Vector<U8, N> table1,
-                                  Vector<U8, N> indices);
-template <std::size_t N>
-  requires(N != 16)
-inline Vector<U8, N> PermuteBytes(Vector<U8, 16> table, Vector<U8, N> indices);
+// TODO: SSE 4.1
+[[nodiscard]] inline Vector<U8, 64> PermuteBytes(Vector<U8, 64> table,
+                                                 Vector<U8, 64> indices,
+                                                 U8 out_of_range = 0) {
+  using V = Vector<U8, 64>;
+#if BUILD_HAS_AVX512VBMI
+  const auto idx = std::bit_cast<__m512i>(indices);
+  return std::bit_cast<V>(_mm512_mask_mov_epi8(
+      _mm512_permutexvar_epi8(idx, std::bit_cast<__m512i>(table)),
+      _mm512_movepi8_mask(idx),
+      _mm512_set1_epi8(std::bit_cast<I8>(out_of_range))));
+#elif BUILD_HAS_AVX2
+  const auto half_swizzle = [out_of_range](Vector<U8, 32> t0_,
+                                           Vector<U8, 32> t1_,
+                                           Vector<U8, 32> idxs_) {
+    const auto t0 = std::bit_cast<__m256i>(t0_);
+    const auto t1 = std::bit_cast<__m256i>(t1_);
+    const auto idxs = std::bit_cast<__m256i>(idxs_);
+    const auto oob = _mm256_set1_epi8(out_of_range);
 
-template <std::size_t N>
-[[nodiscard]] inline Vector<U8, N> PermuteBytes(Vector<U8, N> table,
-                                                Vector<U8, N> indices) {
-  using V = Vector<U8, N>;
-  // #if BUILD_HAS_AVX512VBMI
-  //   static_assert(N == 64, "TODO: implement for N != 64");
-  //   const auto idx = std::bit_cast<__m512i>(indices);
-  //   const auto valid = _knot_mask8(_mm_movepi64_mask(idx));
-  //   return std::bit_cast<V>(
-  //       _mm512_maskz_permutexvar_epi8(valid, idx,
-  //       std::bit_cast<__m512i>(table)));
-  // #endif
-  // #if BUILD_HAS_AVX2
-  //   if constexpr (N == 32) {
-  //     __m256i idx = std::bit_cast<__m256i>(indices);
-  //     __m256i t = std::bit_cast<__m256i>(table);
-  //     __m256i mask = _mm256_slli_epi16(idx, 3);
-  //     __m256i t_lower = _mm256_permute2x128_si256(t, t, 0x00);
-  //     __m256i t_upper = _mm256_permute2x128_si256(t, t, 0x11);
-  //     return std::bit_cast<V>(
-  //         _mm256_blendv_epi8(_mm256_shuffle_epi8(t_lower, idx),
-  //                            _mm256_shuffle_epi8(t_upper, idx),
-  //                            mask));
-  //   }
-  // #endif
-  // #if BUILD_HAS_SSE41
-  //   if constexpr (N == 16) {
-  //     __m128i idx = std::bit_cast<__m128i>(indices);
-  //     __m128i t = std::bit_cast<__m128i>(table);
-  //     return std::bit_cast<V>(_mm_shuffle_epi8(t, idx));
-  //   }
-  // #endif
-  // #if BUILD_HAS_AVX512VBMI || BUILD_HAS_AVX2 || BUILD_HAS_SSE41
-  // #else
+    const auto mask0 = _mm256_slli_epi64(idxs, 2);
+    const auto mask1 = _mm256_slli_epi64(idxs, 3);
+
+    const auto lo0 =
+        _mm256_shuffle_epi8(_mm256_permute2x128_si256(t0, t0, 0x00), idxs);
+    const auto hi0 =
+        _mm256_shuffle_epi8(_mm256_permute2x128_si256(t0, t0, 0x11), idxs);
+    const auto x = _mm256_blendv_epi8(lo0, hi0, mask1);
+
+    const auto lo1 =
+        _mm256_shuffle_epi8(_mm256_permute2x128_si256(t1, t1, 0x00), idxs);
+    const auto hi1 =
+        _mm256_shuffle_epi8(_mm256_permute2x128_si256(t1, t1, 0x11), idxs);
+    const auto y = _mm256_blendv_epi8(lo1, hi1, mask1);
+
+    const auto result = _mm256_blendv_epi8(x, y, mask0);
+
+    return std::bit_cast<Vector<U8, 32>>(_mm256_blendv_epi8(result, oob, idxs));
+  };
+
+  const auto lo =
+      half_swizzle(LowerHalf(table), UpperHalf(table), LowerHalf(indices));
+  const auto hi =
+      half_swizzle(LowerHalf(table), UpperHalf(table), UpperHalf(indices));
+  return Concat(lo, hi);
+#elif BUILD_HAS_NEON
+  const auto idx = std::bit_cast<std::array<uint8x16_t, 4>>(indices);
+  const auto t = std::bit_cast<uint8x16x4_t>(table);
+  const auto oob = vmovq_n_u8(out_of_range);
+  const std::array<uint8x16_t, 4> result{
+      vqtbx4q_u8(oob, t, idx[0]),
+      vqtbx4q_u8(oob, t, idx[1]),
+      vqtbx4q_u8(oob, t, idx[2]),
+      vqtbx4q_u8(oob, t, idx[3]),
+  };
+  return std::bit_cast<V>(result);
+#else
   V out{};
-  for (std::size_t i = 0; i < N; ++i) {
+  for (std::size_t i = 0; i < 64; ++i) {
     const U8 index = indices[i];
-    out[i] = (index & 0x80) ? U8(13) : table[index % N];
+    out[i] = (index & 0x80) ? out_of_range : table[index % 64];
   }
   return out;
-  // #endif
-}
-
-template <std::size_t N>
-[[nodiscard]] inline Vector<U8, N> PermuteBytes(Vector<U8, N> table0,
-                                                Vector<U8, N> table1,
-                                                Vector<U8, N> indices) {
-  using V = Vector<U8, N>;
-  using HV = Vector<U8, N / 2>;
-#if BUILD_HAS_SSE41
-  if constexpr (N == 16) {
-    const __m128i mask = _mm_slli_epi16(std::bit_cast<__m128i>(indices), 3);
-    return std::bit_cast<V>(
-        _mm_blendv_epi8(std::bit_cast<__m256i>(PermuteBytes(table0, indices)),
-                        std::bit_cast<__m256i>(PermuteBytes(table1, indices)),
-                        mask));
-  }
-  if constexpr (N == 32) {
-    const V x0 = PermuteBytes(table0, indices);
-    const V x1 = PermuteBytes(table1, indices);
-    const __m128i lower_mask =
-        _mm_slli_epi16(std::bit_cast<__m128i>(LowerHalf(indices)), 2);
-    const __m128i upper_mask =
-        _mm_slli_epi16(std::bit_cast<__m128i>(UpperHalf(indices)), 2);
-    const __m128i lower_result =
-        _mm_blendv_epi8(std::bit_cast<__m128i>(LowerHalf(x0)),
-                        std::bit_cast<__m128i>(LowerHalf(x1)),
-                        lower_mask);
-    const __m128i upper_result =
-        _mm_blendv_epi8(std::bit_cast<__m128i>(UpperHalf(x0)),
-                        std::bit_cast<__m128i>(UpperHalf(x1)),
-                        upper_mask);
-    return Concat(std::bit_cast<HV>(lower_result),
-                  std::bit_cast<HV>(upper_result));
-  }
-#endif
-#if BUILD_HAS_AVX2
-  if constexpr (N == 32) {
-    const __m256i mask = _mm_slli_epi16(std::bit_cast<__m256i>(indices), 2);
-    return std::bit_cast<V>(_mm256_blendv_epi8(
-        std::bit_cast<__m256i>(PermuteBytes(table0, indices)),
-        std::bit_cast<__m256i>(PermuteBytes(table1, indices)),
-        mask));
-  }
 #endif
 }
 
-template <std::size_t N>
-  requires(N != 16)
-inline Vector<U8, N> PermuteBytes(Vector<U8, 16> table, Vector<U8, N> indices) {
-  using V = Vector<U8, N>;
-  V out{};
-  for (std::size_t i = 0; i < N; ++i) {
+inline Vector<U8, 64> PermuteBytes(Vector<U8, 16> table,
+                                   Vector<U8, 64> indices) {
+  using V = Vector<U8, 64>;
+#if BUILD_HAS_AVX512VBMI
+  return std::bit_cast<V>(
+      _mm512_shuffle_epi8(_mm512_broadcast_i32x4(std::bit_cast<__m128i>(table)),
+                          std::bit_cast<__m512i>(indices)));
+#elif BUILD_HAS_AVX2
+  const auto idx = std::bit_cast<std::array<__m256i, 2>>(indices);
+  const auto t = _mm256_broadcastsi128_si256(std::bit_cast<__m128i>(table));
+  const std::array<__m256i, 2> result{
+      _mm256_shuffle_epi8(t, idx[0]),
+      _mm256_shuffle_epi8(t, idx[1]),
+  };
+  return std::bit_cast<V>(result);
+#elif BUILD_HAS_SSE41
+  const auto idx = std::bit_cast<std::array<__m128i, 4>>(indices);
+  const auto t = std::bit_cast<__m128i>(table);
+  const std::array<__m128i, 4> result{
+      _mm_shuffle_epi8(t, idx[0]),
+      _mm_shuffle_epi8(t, idx[1]),
+      _mm_shuffle_epi8(t, idx[2]),
+      _mm_shuffle_epi8(t, idx[3]),
+  };
+  return std::bit_cast<V>(result);
+#elif BUILD_HAS_NEON
+  const auto idx = std::bit_cast<std::array<uint8x16_t, 4>>(indices);
+  const auto t = std::bit_cast<uint8x16_t>(table);
+  const std::array<uint8x16_t, 4> result{
+      vqtbl1q_u8(t, idx[0]),
+      vqtbl1q_u8(t, idx[1]),
+      vqtbl1q_u8(t, idx[2]),
+      vqtbl1q_u8(t, idx[3]),
+  };
+  return std::bit_cast<V>(result);
+#else
+  Vector<U8, 64> out{};
+  for (std::size_t i = 0; i < 64; ++i) {
     const U8 index = indices[i];
     out[i] = (index & 0x80) ? U8(0) : table[index % 16];
   }
   return out;
+#endif
 }
 
 }  // namespace simd
