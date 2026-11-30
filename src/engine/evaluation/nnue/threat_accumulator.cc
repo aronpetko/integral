@@ -228,12 +228,10 @@ void ThreatAccumulatorChange::UpdateThreatsForPiece(const BoardState& state,
   BitRays outgoing = geometry::OutgoingThreats(colored_piece, bits, closest);
   BitRays incoming = geometry::IncomingThreats(colored_piece, bits, closest);
 
-  if (TypeFromColoredPiece(colored_piece) != PieceType::kKing) {
-    PushFocusThreats<kPutPiece, ThreatDirection::Outgoing>(
-        squares, pieces, outgoing, colored_piece, square);
-    PushFocusThreats<kPutPiece, ThreatDirection::Incoming>(
-        squares, pieces, incoming, colored_piece, square);
-  }
+  PushFocusThreats<kPutPiece, ThreatDirection::Outgoing>(
+      squares, pieces, outgoing, colored_piece, square);
+  PushFocusThreats<kPutPiece, ThreatDirection::Incoming>(
+      squares, pieces, incoming, colored_piece, square);
 
   if constexpr (kChangesOccupancy) {
     BitRays sliders = geometry::IncomingSliders(bits, closest);
