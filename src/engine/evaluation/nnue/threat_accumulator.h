@@ -1,9 +1,12 @@
 #ifndef INTEGRAL_THREAT_ACCUMULATOR_H
 #define INTEGRAL_THREAT_ACCUMULATOR_H
 
+#include <tuple>
+
 #include "pawn_pair/pawn_pair_features.h"
 #include "perspective_accumulator.h"
 #include "psqt_accumulator.h"
+#include "threats/geometry/geometry.h"
 #include "threats/threat_features.h"
 
 namespace nnue {
@@ -16,11 +19,24 @@ struct ThreatAccumulatorChange {
     Square attacker_square;
     Square victim_square;
     U8 pair;
+
+    bool operator<(const ThreatChangeInfo& other) const {
+      return std::tie(attacker_square, victim_square, pair) <
+             std::tie(other.attacker_square, other.victim_square, other.pair);
+    }
   };
 
   struct PawnPairChangeInfo {
     std::array<U16, 2> indices;
   };
+
+  enum ThreatDirection {
+    Outgoing,
+    Incoming,
+  };
+
+  template <bool kAddChange, char which>
+  void PushChangeInfoDebug(ThreatChangeInfo info);
 
   template <bool kAddChange>
   void PushChangeInfo(ThreatChangeInfo info);
@@ -28,10 +44,22 @@ struct ThreatAccumulatorChange {
   template <bool kAddChange>
   void PushChangeInfo(PawnPairChangeInfo info);
 
+  template <bool kAddChange, ThreatDirection kThreatDirection>
+  void PushFocusThreats(geometry::Vector squares,
+                        geometry::Vector pieces,
+                        geometry::BitRays br,
+                        Piece focus_piece,
+                        Square focus_square);
+
+  template <bool kAddChange>
+  void PushDiscoveredThreats(geometry::Vector squares,
+                             geometry::Vector pieces,
+                             geometry::BitRays sliders,
+                             geometry::BitRays victims);
+
   template <bool kPutPiece, bool kChangesOccupancy>
   void UpdateThreatsForPiece(const BoardState& state,
-                             PieceType piece_type,
-                             Color piece_color,
+                             Piece colored_piece,
                              Square square);
   void UpdateThreatsForMove(const BoardState& state,
                             const PsqtAccumulatorChange& change);
@@ -44,6 +72,11 @@ struct ThreatAccumulatorChange {
   List<ThreatChangeInfo, kMaxThreatRows> threat_subs;
   List<PawnPairChangeInfo, kMaxPawnPairRows> pawn_pair_adds;
   List<PawnPairChangeInfo, kMaxPawnPairRows> pawn_pair_subs;
+
+  List<ThreatChangeInfo, kMaxThreatRows> threat_adds_debug_a;
+  List<ThreatChangeInfo, kMaxThreatRows> threat_subs_debug_a;
+  List<ThreatChangeInfo, kMaxThreatRows> threat_adds_debug_b;
+  List<ThreatChangeInfo, kMaxThreatRows> threat_subs_debug_b;
 
   void Clear() {
     threat_adds.Clear(), threat_subs.Clear();
@@ -93,10 +126,9 @@ struct ThreatFeaturePolicy {
         const auto attacks = move_gen::GetPieceAttacks(
             from, attacker_type, attacker_color, occupied);
         for (const Square to : attacks& targets) {
-          const auto pair = threats::PackThreatPair(attacker_type,
-                                                    attacker_color,
-                                                    state.GetPieceType(to),
-                                                    state.GetPieceColor(to));
+          const auto pair = threats::PackThreatPair(
+              PieceFromTypeAndColor(attacker_type, attacker_color),
+              state.GetColoredPiece(to));
           const auto [threat_feature_row, valid] = FeatureRow(
               pair ^ pair_flip, from ^ square_flip, to ^ square_flip);
           __builtin_prefetch(threat_feature_row);

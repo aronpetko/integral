@@ -1,10 +1,14 @@
 #include "threat_accumulator.h"
 
+#include <bit>
+#include <map>
+
+#include "fmt/color.h"
 #include "pawn_pair/pawn_pair_features.h"
+#include "threats/geometry/geometry.h"
 #include "threats/threat_features.h"
 
 namespace nnue {
-
 namespace {
 
 [[nodiscard]] BitBoard ValidVictims(const BoardState& state,
@@ -30,12 +34,40 @@ namespace {
 
 }  // namespace
 
+template <bool kAddChange, char which>
+void ThreatAccumulatorChange::PushChangeInfoDebug(ThreatChangeInfo info) {
+  switch (which) {
+    case 'a':
+      if constexpr (kAddChange) {
+        threat_adds_debug_a.Push(info);
+      } else {
+        threat_subs_debug_a.Push(info);
+      }
+      break;
+    case 'b':
+      if constexpr (kAddChange) {
+        threat_adds_debug_b.Push(info);
+      } else {
+        threat_subs_debug_b.Push(info);
+      }
+      break;
+    default:
+      assert(false);
+      break;
+  }
+}
+
 template <bool kAddChange>
 void ThreatAccumulatorChange::PushChangeInfo(ThreatChangeInfo info) {
   if constexpr (kAddChange) {
     threat_adds.Push(info);
   } else {
     threat_subs.Push(info);
+  }
+  if constexpr (kAddChange) {
+    threat_adds_debug_a.Push(info);
+  } else {
+    threat_subs_debug_a.Push(info);
   }
 }
 
@@ -48,110 +80,318 @@ void ThreatAccumulatorChange::PushChangeInfo(PawnPairChangeInfo info) {
   }
 }
 
+template <bool kPutPiece,
+          ThreatAccumulatorChange::ThreatDirection kThreatDirection>
+void ThreatAccumulatorChange::PushFocusThreats(
+    // List of square indexes
+    geometry::Vector squares,
+    // List of piece on those squares as indexed by squares
+    geometry::Vector pieces,
+    // The bitset of threats
+    geometry::BitRays br,
+    // Piece on the focus square
+    Piece focus_piece,
+    // The focus square
+    Square focus_square) {
+  for (; br != 0; br &= br - 1) {
+    int index = std::countr_zero(br);
+
+    switch (kThreatDirection) {
+      case ThreatDirection::Incoming:
+        if (HasThreatFeatures(
+                TypeFromColoredPiece(static_cast<Piece>(pieces[index])),
+                TypeFromColoredPiece(focus_piece)))
+          PushChangeInfo<kPutPiece>(
+              {.attacker_square = squares[index],
+               .victim_square = focus_square,
+               .pair = threats::PackThreatPair(
+                   static_cast<Piece>(pieces[index]), focus_piece)});
+        break;
+      case ThreatDirection::Outgoing:
+        if (HasThreatFeatures(
+                TypeFromColoredPiece(focus_piece),
+                TypeFromColoredPiece(static_cast<Piece>(pieces[index]))))
+          PushChangeInfo<kPutPiece>(
+              {.attacker_square = focus_square,
+               .victim_square = squares[index],
+               .pair = threats::PackThreatPair(
+                   focus_piece, static_cast<Piece>(pieces[index]))});
+        break;
+    }
+  }
+}
+
+template void ThreatAccumulatorChange::
+    PushFocusThreats<false, ThreatAccumulatorChange::ThreatDirection::Outgoing>(
+        geometry::Vector squares,
+        geometry::Vector pieces,
+        geometry::BitRays br,
+        Piece colored_piece,
+        Square focus_square);
+template void ThreatAccumulatorChange::
+    PushFocusThreats<false, ThreatAccumulatorChange::ThreatDirection::Incoming>(
+        geometry::Vector squares,
+        geometry::Vector pieces,
+        geometry::BitRays br,
+        Piece colored_piece,
+        Square focus_square);
+template void ThreatAccumulatorChange::
+    PushFocusThreats<true, ThreatAccumulatorChange::ThreatDirection::Outgoing>(
+        geometry::Vector squares,
+        geometry::Vector pieces,
+        geometry::BitRays br,
+        Piece colored_piece,
+        Square focus_square);
+template void ThreatAccumulatorChange::
+    PushFocusThreats<true, ThreatAccumulatorChange::ThreatDirection::Incoming>(
+        geometry::Vector squares,
+        geometry::Vector pieces,
+        geometry::BitRays br,
+        Piece colored_piece,
+        Square focus_square);
+
+template <bool kAddChange>
+void ThreatAccumulatorChange::PushDiscoveredThreats(
+    // List of square indexes
+    geometry::Vector squares,
+    // List of piece on those squares as indexed by squares
+    geometry::Vector pieces,
+    // The bitset of sliders
+    geometry::BitRays sliders,
+    // The bitset of victims
+    geometry::BitRays victims) {
+  for (; sliders && victims; sliders &= sliders - 1, victims &= victims - 1) {
+    int slider_index = std::countr_zero(sliders);
+    int victim_index = (std::countr_zero(victims) + 32) % 64;
+
+    if (HasThreatFeatures(
+            TypeFromColoredPiece(static_cast<Piece>(pieces[slider_index])),
+            TypeFromColoredPiece(static_cast<Piece>(pieces[victim_index]))))
+      PushChangeInfo<kAddChange>(
+          {.attacker_square = squares[slider_index],
+           .victim_square = squares[victim_index],
+           .pair = threats::PackThreatPair(
+               static_cast<Piece>(pieces[slider_index]),
+               static_cast<Piece>(pieces[victim_index]))});
+  }
+}
+
+template void ThreatAccumulatorChange::PushDiscoveredThreats<false>(
+    geometry::Vector squares,
+    geometry::Vector pieces,
+    geometry::BitRays sliders,
+    geometry::BitRays victims);
+template void ThreatAccumulatorChange::PushDiscoveredThreats<true>(
+    geometry::Vector squares,
+    geometry::Vector pieces,
+    geometry::BitRays sliders,
+    geometry::BitRays victims);
+
 template <bool kPutPiece, bool kChangesOccupancy>
 void ThreatAccumulatorChange::UpdateThreatsForPiece(const BoardState& state,
-                                                    PieceType piece_type,
-                                                    Color piece_color,
+                                                    Piece colored_piece,
                                                     Square square) {
-  const auto occupied = state.Occupied();
-  const auto rook_attacks = move_gen::RookMoves(square, occupied);
-  const auto bishop_attacks = move_gen::BishopMoves(square, occupied);
-  const auto queens = state.Queens();
-  const auto rook_sliders = (queens | state.Rooks()) & rook_attacks;
-  const auto bishop_sliders = (queens | state.Bishops()) & bishop_attacks;
+  {
+    threat_adds_debug_a.Clear();
+    threat_subs_debug_a.Clear();
+    threat_adds_debug_b.Clear();
+    threat_subs_debug_b.Clear();
+  }
 
-  const auto victims = state.KinglessOccupied();
-  const auto push_blocked = [&](BitBoard sliders, BitBoard attacks) {
-    for (const Square slider_sq : sliders) {
-      const auto behind = attacks & victims &
-                          move_gen::RayIntersecting(slider_sq, square) &
-                          ~BitBoard::FromSquare(slider_sq);
-      if (!behind) {
-        continue;
-      }
+  using BitRays = geometry::BitRays;
 
-      const Square victim_sq = behind.GetLsb();
-      const auto slider_type = state.GetPieceType(slider_sq);
-      const auto victim_type = state.GetPieceType(victim_sq);
-      if (!HasThreatFeatures(slider_type, victim_type)) {
-        continue;
-      }
+  auto squares = geometry::kPermutation[square];
+  auto pieces = geometry::PermuteMailbox(squares, state.mailbox);
+  auto bits = geometry::TranslateColoredPiecesToBits(pieces);
 
-      PushChangeInfo<!kPutPiece>(
-          {.attacker_square = slider_sq,
-           .victim_square = victim_sq,
-           .pair = threats::PackThreatPair(slider_type,
-                                           state.GetPieceColor(slider_sq),
-                                           victim_type,
-                                           state.GetPieceColor(victim_sq))});
-    }
-  };
+  BitRays closest = geometry::ClosestOccupied(bits);
+  BitRays outgoing = geometry::OutgoingThreats(colored_piece, closest);
+  BitRays incoming = geometry::IncomingThreats(bits, closest);
+
+  if (TypeFromColoredPiece(colored_piece) != PieceType::kKing) {
+    PushFocusThreats<kPutPiece, ThreatDirection::Outgoing>(
+        squares, pieces, outgoing, colored_piece, square);
+    PushFocusThreats<kPutPiece, ThreatDirection::Incoming>(
+        squares, pieces, incoming, colored_piece, square);
+  }
+
   if constexpr (kChangesOccupancy) {
-    push_blocked(rook_sliders, rook_attacks);
-    push_blocked(bishop_sliders, bishop_attacks);
+    BitRays sliders = geometry::IncomingSliders(bits, closest);
+
+    BitRays slider_victims = std::rotr(
+        closest & geometry::NonKing(bits) & 0xFEFEFEFEFEFEFEFEULL, 32);
+    BitRays valid_slider_threat =
+        geometry::BitRayFill(slider_victims) & geometry::BitRayFill(sliders);
+
+    PushDiscoveredThreats<!kPutPiece>(squares,
+                                      pieces,
+                                      sliders & valid_slider_threat,
+                                      slider_victims & valid_slider_threat);
   }
 
-  // Kings are neither valid attackers nor valid victims, so they only ever
-  // affect the threat features by blocking rays
-  if (piece_type == PieceType::kKing) {
-    return;
+  {
+    const auto piece_type = TypeFromColoredPiece(colored_piece);
+    const auto piece_color = ColorFromColoredPiece(colored_piece);
+    const auto occupied = state.Occupied();
+    const auto rook_attacks = move_gen::RookMoves(square, occupied);
+    const auto bishop_attacks = move_gen::BishopMoves(square, occupied);
+    const auto queens = state.Queens();
+    const auto rook_sliders = (queens | state.Rooks()) & rook_attacks;
+    const auto bishop_sliders = (queens | state.Bishops()) & bishop_attacks;
+
+    const auto victims = state.KinglessOccupied();
+    const auto push_blocked = [&](BitBoard sliders, BitBoard attacks) {
+      for (const Square slider_sq : sliders) {
+        const auto behind = attacks & victims &
+                            move_gen::RayIntersecting(slider_sq, square) &
+                            ~BitBoard::FromSquare(slider_sq);
+        if (!behind) {
+          continue;
+        }
+
+        const Square victim_sq = behind.GetLsb();
+        const auto slider_type = state.GetPieceType(slider_sq);
+        const auto victim_type = state.GetPieceType(victim_sq);
+        if (!HasThreatFeatures(slider_type, victim_type)) {
+          continue;
+        }
+
+        PushChangeInfoDebug<!kPutPiece, 'b'>(
+            {.attacker_square = slider_sq,
+             .victim_square = victim_sq,
+             .pair = threats::PackThreatPair(
+                 PieceFromTypeAndColor(slider_type,
+                                       state.GetPieceColor(slider_sq)),
+                 PieceFromTypeAndColor(victim_type,
+                                       state.GetPieceColor(victim_sq)))});
+      }
+    };
+    if constexpr (kChangesOccupancy) {
+      push_blocked(rook_sliders, rook_attacks);
+      push_blocked(bishop_sliders, bishop_attacks);
+    }
+
+    // Kings are neither valid attackers nor valid victims, so they only ever
+    // affect the threat features by blocking rays
+    if (piece_type != PieceType::kKing) {
+      BitBoard attacks;
+      switch (piece_type) {
+        case PieceType::kBishop:
+          attacks = bishop_attacks;
+          break;
+        case PieceType::kRook:
+          attacks = rook_attacks;
+          break;
+        case PieceType::kQueen:
+          attacks = rook_attacks | bishop_attacks;
+          break;
+        default:
+          attacks = move_gen::GetPieceAttacks(
+              square, piece_type, piece_color, occupied);
+          break;
+      }
+
+      // Push all outgoing threats
+      for (const Square attacked_sq :
+           attacks& ValidVictims(state, piece_type)) {
+        PushChangeInfoDebug<kPutPiece, 'b'>(
+            {.attacker_square = square,
+             .victim_square = attacked_sq,
+             .pair = threats::PackThreatPair(
+                 PieceFromTypeAndColor(piece_type, piece_color),
+                 PieceFromTypeAndColor(state.GetPieceType(attacked_sq),
+                                       state.GetPieceColor(attacked_sq)))});
+      }
+
+      // Push all incoming threats
+      BitBoard incoming_threats =
+          state.Knights() & move_gen::KnightMoves(square);
+      if (HasThreatFeatures(PieceType::kPawn, piece_type)) {
+        incoming_threats |= state.Pawns(Color::kBlack) &
+                            move_gen::PawnAttacks(square, Color::kWhite);
+        incoming_threats |= state.Pawns(Color::kWhite) &
+                            move_gen::PawnAttacks(square, Color::kBlack);
+      }
+      if (HasThreatFeatures(PieceType::kRook, piece_type)) {
+        incoming_threats |= rook_sliders;
+      } else {
+        incoming_threats |= rook_sliders & queens;
+      }
+      if (HasThreatFeatures(PieceType::kBishop, piece_type)) {
+        incoming_threats |= bishop_sliders;
+      } else {
+        incoming_threats |= bishop_sliders & queens;
+      }
+
+      for (const Square attacker_sq : incoming_threats) {
+        PushChangeInfoDebug<kPutPiece, 'b'>(
+            {.attacker_square = attacker_sq,
+             .victim_square = square,
+             .pair = threats::PackThreatPair(
+                 PieceFromTypeAndColor(state.GetPieceType(attacker_sq),
+                                       state.GetPieceColor(attacker_sq)),
+                 PieceFromTypeAndColor(piece_type, piece_color))});
+      }
+    }
   }
 
-  BitBoard attacks;
-  switch (piece_type) {
-    case PieceType::kBishop:
-      attacks = bishop_attacks;
-      break;
-    case PieceType::kRook:
-      attacks = rook_attacks;
-      break;
-    case PieceType::kQueen:
-      attacks = rook_attacks | bishop_attacks;
-      break;
-    default:
-      attacks =
-          move_gen::GetPieceAttacks(square, piece_type, piece_color, occupied);
-      break;
-  }
+  {
+    struct Counter {
+      int a = 0;
+      int b = 0;
+    };
+    std::map<ThreatChangeInfo, Counter> adds;
+    std::map<ThreatChangeInfo, Counter> subs;
 
-  // Push all outgoing threats
-  for (const Square attacked_sq : attacks& ValidVictims(state, piece_type)) {
-    PushChangeInfo<kPutPiece>(
-        {.attacker_square = square,
-         .victim_square = attacked_sq,
-         .pair = threats::PackThreatPair(piece_type,
-                                         piece_color,
-                                         state.GetPieceType(attacked_sq),
-                                         state.GetPieceColor(attacked_sq))});
-  }
+    while (!threat_adds_debug_a.Empty()) {
+      const auto item = threat_adds_debug_a.PopBack();
+      adds[item].a++;
+    }
+    while (!threat_adds_debug_b.Empty()) {
+      const auto item = threat_adds_debug_b.PopBack();
+      adds[item].b++;
+    }
+    while (!threat_subs_debug_a.Empty()) {
+      const auto item = threat_subs_debug_a.PopBack();
+      subs[item].a++;
+    }
+    while (!threat_subs_debug_b.Empty()) {
+      const auto item = threat_subs_debug_b.PopBack();
+      subs[item].b++;
+    }
 
-  // Push all incoming threats
-  BitBoard incoming_threats = state.Knights() & move_gen::KnightMoves(square);
-  if (HasThreatFeatures(PieceType::kPawn, piece_type)) {
-    incoming_threats |= state.Pawns(Color::kBlack) &
-                        move_gen::PawnAttacks(square, Color::kWhite);
-    incoming_threats |= state.Pawns(Color::kWhite) &
-                        move_gen::PawnAttacks(square, Color::kBlack);
-  }
-  if (HasThreatFeatures(PieceType::kRook, piece_type)) {
-    incoming_threats |= rook_sliders;
-  } else {
-    incoming_threats |= rook_sliders & queens;
-  }
-  if (HasThreatFeatures(PieceType::kBishop, piece_type)) {
-    incoming_threats |= bishop_sliders;
-  } else {
-    incoming_threats |= bishop_sliders & queens;
-  }
-
-  for (const Square attacker_sq : incoming_threats) {
-    PushChangeInfo<kPutPiece>(
-        {.attacker_square = attacker_sq,
-         .victim_square = square,
-         .pair = threats::PackThreatPair(state.GetPieceType(attacker_sq),
-                                         state.GetPieceColor(attacker_sq),
-                                         piece_type,
-                                         piece_color)});
+    bool terminate = false;
+    for (auto const& [k, v] : adds) {
+      if (v.a != 1 || v.b != 1) {
+        fmt::println("adds: {} {} {:02x} : {} {}",
+                     k.attacker_square.ToString(),
+                     k.victim_square.ToString(),
+                     k.pair,
+                     v.a,
+                     v.b);
+        terminate = true;
+      }
+    }
+    for (auto const& [k, v] : subs) {
+      if (v.a != 1 || v.b != 1) {
+        fmt::println("subs: {} {} {:02x} : {} {}",
+                     k.attacker_square.ToString(),
+                     k.victim_square.ToString(),
+                     k.pair,
+                     v.a,
+                     v.b);
+        terminate = true;
+      }
+    }
+    if (terminate) {
+      fmt::println(
+          "square: {}, piece: {}", square.ToString(), (U8)colored_piece);
+      state.Dump();
+      fmt::println("closest: {:016x}", closest);
+      fmt::println("incoming: {:016x}", incoming);
+      fmt::println("outgoing: {:016x}", outgoing);
+      std::terminate();
+    }
   }
 }
 
@@ -163,7 +403,7 @@ void ThreatAccumulatorChange::UpdateThreatsForMove(
 
   // Lift the moving piece off its square
   UpdateThreatsForPiece<false, true>(
-      board, moved.piece, moved.color, moved.square);
+      board, PieceFromTypeAndColor(moved.piece, moved.color), moved.square);
   board.RemovePiece<false>(moved.square, moved.color);
 
   // A capture on the destination only swaps its occupant, so the rays it
@@ -172,11 +412,15 @@ void ThreatAccumulatorChange::UpdateThreatsForMove(
       change.sub_1.square == landed.square) {
     const auto& captured = change.sub_1;
     UpdateThreatsForPiece<false, false>(
-        board, captured.piece, captured.color, captured.square);
+        board,
+        PieceFromTypeAndColor(captured.piece, captured.color),
+        captured.square);
     board.RemovePiece<false>(captured.square, captured.color);
     board.PlacePiece<false>(landed.square, landed.piece, landed.color);
     UpdateThreatsForPiece<true, false>(
-        board, landed.piece, landed.color, landed.square);
+        board,
+        PieceFromTypeAndColor(landed.piece, landed.color),
+        landed.square);
     return;
   }
 
@@ -184,21 +428,23 @@ void ThreatAccumulatorChange::UpdateThreatsForMove(
   if (change.type != PsqtAccumulatorChange::kNormal) {
     const auto& removed = change.sub_1;
     UpdateThreatsForPiece<false, true>(
-        board, removed.piece, removed.color, removed.square);
+        board,
+        PieceFromTypeAndColor(removed.piece, removed.color),
+        removed.square);
     board.RemovePiece<false>(removed.square, removed.color);
   }
 
   // Put the moving piece down
   board.PlacePiece<false>(landed.square, landed.piece, landed.color);
   UpdateThreatsForPiece<true, true>(
-      board, landed.piece, landed.color, landed.square);
+      board, PieceFromTypeAndColor(landed.piece, landed.color), landed.square);
 
   // The castling rook lands last
   if (change.type == PsqtAccumulatorChange::kCastle) {
     const auto& rook = change.add_1;
     board.PlacePiece<false>(rook.square, rook.piece, rook.color);
     UpdateThreatsForPiece<true, true>(
-        board, rook.piece, rook.color, rook.square);
+        board, PieceFromTypeAndColor(rook.piece, rook.color), rook.square);
   }
 }
 

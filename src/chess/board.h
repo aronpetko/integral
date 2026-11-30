@@ -147,7 +147,7 @@ struct BoardState {
 
   template <bool update_key = true>
   void RemovePiece(Square square, Color color) {
-    auto &colored_piece = mailbox[square];
+    const auto colored_piece = mailbox[square];
     assert(color == ColorFromColoredPiece(colored_piece));
 
     const auto piece_type = TypeFromColoredPiece(colored_piece);
@@ -156,6 +156,7 @@ struct BoardState {
     if constexpr (update_key) {
       zobrist_key ^= zobrist::pieces[colored_piece][square];
 
+      const PieceType piece_type = TypeFromColoredPiece(colored_piece);
       if (piece_type == PieceType::kPawn) {
         pawn_key ^= zobrist::pieces[colored_piece][square];
       } else {
@@ -178,7 +179,7 @@ struct BoardState {
     // Clear the piece from the bitboards
     piece_bbs[piece_type].ClearBit(square);
     side_bbs[color].ClearBit(square);
-    colored_piece = Piece::kNoPiece;
+    mailbox[square] = Piece::kNoPiece;
   }
 
   [[nodiscard]] constexpr Color GetPieceColor(U8 square) const {
@@ -270,6 +271,17 @@ struct BoardState {
     return 1 * Pawns().PopCount() + 3 * Knights().PopCount() +
            3 * Bishops().PopCount() + 5 * Rooks().PopCount() +
            9 * Queens().PopCount();
+  }
+
+  void Dump() const {
+    constexpr char kPieceChars[14] = "PpNnBbRrQqKk.";
+    for (int rank = 7; rank >= 0; --rank) {
+      for (int file = 0; file < 8; ++file) {
+        int square = rank * 8 + file;
+        fmt::print(" {}", kPieceChars[mailbox[square]]);
+      }
+      fmt::println("");
+    }
   }
 
   std::array<BitBoard, kNumPieceTypes> piece_bbs;

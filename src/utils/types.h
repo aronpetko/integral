@@ -78,13 +78,11 @@ enum Piece : U8 {
 };
 
 constexpr Piece PieceFromTypeAndColor(PieceType piece_type, Color color) {
-  assert(color < Color::kNoColor);
-  assert(piece_type < PieceType::kNone);
-  return static_cast<Piece>(piece_type * 2 + color);
+  return static_cast<Piece>(piece_type << 1 | color);
 }
 
 constexpr PieceType TypeFromColoredPiece(Piece colored_piece) {
-  return static_cast<PieceType>(static_cast<U8>(colored_piece) / 2);
+  return static_cast<PieceType>(static_cast<U8>(colored_piece) >> 1);
 }
 
 constexpr Color ColorFromColoredPiece(Piece colored_piece) {

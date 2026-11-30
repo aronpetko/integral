@@ -2,6 +2,7 @@
 #define INTEGRAL_NNUE_GEOMETRY_H
 
 #include <array>
+#include <tuple>
 
 #include "../../../../../../shared/simd.h"
 #include "../../../../../utils/types.h"
@@ -24,41 +25,33 @@ constexpr U8 kKing = 0x40;
 
 }  // namespace bit
 
-// The "ray-vector" format. One square's full super-piece attack
-// pattern packed into 8 bytes, one byte per compass direction, in the
-// order N, NE, E, SE, S, SW, W, NW. Within each byte, bit 0 is the
-// "knight attacks from here" flag, and bits 1-7 mark ray steps at
-// distance 1..7 in that direction.
-using BitRays = U64;
+// Transform a vector of coloured pieces into a vector of bit flags.
+inline Vector TranslateColoredPiecesToBits(Vector pieces) noexcept {
+  constexpr simd::Vector<U8, 16> lut{
+      bit::kWhitePawn,
+      bit::kBlackPawn,
+      bit::kKnight,
+      bit::kKnight,
+      bit::kBishop,
+      bit::kBishop,
+      bit::kRook,
+      bit::kRook,
+      bit::kQueen,
+      bit::kQueen,
+      bit::kKing,
+      bit::kKing,
+      0,
+      0,
+      0,
+      0,
+  };
 
-constexpr int PieceIndex(PieceType piece_type, Color color) noexcept {
-  return static_cast<int>(piece_type) * 2 + static_cast<int>(color);
-}
-
-// Get the bit flag used to identify a piece in mailbox representation consumed
-// by the permutation gather.
-constexpr U8 PieceTobit(PieceType piece_type, Color color) noexcept {
-  switch (piece_type) {
-    case PieceType::kPawn:
-      return color == Color::kWhite ? bit::kWhitePawn : bit::kBlackPawn;
-    case PieceType::kKnight:
-      return bit::kKnight;
-    case PieceType::kBishop:
-      return bit::kBishop;
-    case PieceType::kRook:
-      return bit::kRook;
-    case PieceType::kQueen:
-      return bit::kQueen;
-    case PieceType::kKing:
-      return bit::kKing;
-    default:
-      return 0;
-  }
+  return simd::PermuteBytes<64>(lut, pieces);
 }
 
 // Given a "focus" square, which byte-slot in the ray-vector layout does square
 // 'i' occupy relative to focus.
-constexpr std::array<std::array<U8, 64>, 64> ComputePermutation() noexcept {
+constexpr std::array<Vector, 64> ComputePermutation() noexcept {
   constexpr std::array<int, 64> kOffsets = {
       0x1F, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70,  // N
       0x21, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,  // NE
@@ -70,7 +63,7 @@ constexpr std::array<std::array<U8, 64>, 64> ComputePermutation() noexcept {
       0x0E, 0x0F, 0x1E, 0x2D, 0x3C, 0x4B, 0x5A, 0x69,  // NW
   };
 
-  std::array<std::array<U8, 64>, 64> permutations{};
+  std::array<Vector, 64> permutations{};
 
   for (int focus = 0; focus < 64; ++focus) {
     for (int i = 0; i < 64; ++i) {
@@ -88,24 +81,66 @@ constexpr std::array<std::array<U8, 64>, 64> ComputePermutation() noexcept {
 
 inline constexpr auto kPermutation = ComputePermutation();
 
+// Permute the mailbox, such that, for each i from 0 to 63:
+//    result[i] = mailbox[square[i]]
+//
+// The resulting vector contains coloured pieces such that the piece at index i
+// of the vector would be at square squares[i] on the chess board.
+inline Vector PermuteMailbox(
+    Vector squares, const std::array<Piece, kSquareCount>& mailbox) noexcept {
+  return simd::PermuteBytes<64>(std::bit_cast<Vector>(mailbox), squares);
+}
+
+// The "ray-vector" format. One square's full super-piece attack
+// pattern packed into 8 bytes, one byte per compass direction, in the
+// order N, NE, E, SE, S, SW, W, NW. Within each byte, bit 0 is the
+// "knight attacks from here" flag, and bits 1-7 mark ray steps at
+// distance 1..7 in that direction.
+using BitRays = U64;
+
+// Slot is set if that square does not contain a king
+inline BitRays NonKing(Vector bits) {
+  return simd::NonZeroMask<64>(bits & simd::Set<U8, 64>(~bit::kKing));
+}
+
+// Slot is set if that square is:
+// 1. Visible from the focus square (by a super-piece on that square).
+// 2. Is occupied by a piece.
+constexpr BitRays ClosestOccupied(Vector bits) {
+  const BitRays occupied = simd::NonZeroMask<64>(bits);
+  const BitRays o = occupied | 0x8181818181818181ULL;
+  // o ^ (o - 2r) trick
+  return (o ^ (o - 0x0303030303030303ULL)) & occupied;
+}
+
+// Given a BitRays with sparse bits marking "first occupant" per
+// ray, fills every bit at-or-beyond that point in the same ray. A single
+// add + mask + subtract does all 8 direction-lanes in parallel. Magic!
+constexpr BitRays BitRayFill(BitRays br) noexcept {
+  constexpr U64 kAddMask = 0x7E7E7E7E7E7E7E7EULL;
+  constexpr U64 kHighbitMask = 0x8080808080808080ULL;
+  br = (br + kAddMask) & kHighbitMask;
+  return br - (br >> 7);
+}
+
 // Which ray-vector slots (direction + distance) a piece of this type/color can
 // actually attack through, in the same 8-byte layout as BitRays. Used to mask a
 // "nearest occupant per ray" vector down to only the slots this piece is
 // capable of using. Kings are zeroed out.
-constexpr std::array<BitRays, 12> ComputeOutgoingThreats() noexcept {
-  std::array<BitRays, 12> lut{};
-  lut[PieceIndex(PieceType::kPawn, Color::kWhite)] = 0x0200000000020000ULL;
-  lut[PieceIndex(PieceType::kPawn, Color::kBlack)] = 0x0000020002000000ULL;
-  lut[PieceIndex(PieceType::kKnight, Color::kWhite)] = 0x0101010101010101ULL;
-  lut[PieceIndex(PieceType::kKnight, Color::kBlack)] = 0x0101010101010101ULL;
-  lut[PieceIndex(PieceType::kBishop, Color::kWhite)] = 0xFE00FE00FE00FE00ULL;
-  lut[PieceIndex(PieceType::kBishop, Color::kBlack)] = 0xFE00FE00FE00FE00ULL;
-  lut[PieceIndex(PieceType::kRook, Color::kWhite)] = 0x00FE00FE00FE00FEULL;
-  lut[PieceIndex(PieceType::kRook, Color::kBlack)] = 0x00FE00FE00FE00FEULL;
-  lut[PieceIndex(PieceType::kQueen, Color::kWhite)] = 0xFEFEFEFEFEFEFEFEULL;
-  lut[PieceIndex(PieceType::kQueen, Color::kBlack)] = 0xFEFEFEFEFEFEFEFEULL;
-  lut[PieceIndex(PieceType::kKing, Color::kWhite)] = 0ULL;  // Excluded
-  lut[PieceIndex(PieceType::kKing, Color::kBlack)] = 0ULL;  // Excluded
+constexpr std::array<BitRays, 16> ComputeOutgoingThreats() noexcept {
+  std::array<BitRays, 16> lut{};
+  lut[static_cast<U8>(Piece::kWhitePawn)] = 0x0200000000000200ULL;
+  lut[static_cast<U8>(Piece::kBlackPawn)] = 0x0000020002000000ULL;
+  lut[static_cast<U8>(Piece::kWhiteKnight)] = 0x0101010101010101ULL;
+  lut[static_cast<U8>(Piece::kBlackKnight)] = 0x0101010101010101ULL;
+  lut[static_cast<U8>(Piece::kWhiteBishop)] = 0xFE00FE00FE00FE00ULL;
+  lut[static_cast<U8>(Piece::kBlackBishop)] = 0xFE00FE00FE00FE00ULL;
+  lut[static_cast<U8>(Piece::kWhiteRook)] = 0x00FE00FE00FE00FEULL;
+  lut[static_cast<U8>(Piece::kBlackRook)] = 0x00FE00FE00FE00FEULL;
+  lut[static_cast<U8>(Piece::kWhiteQueen)] = 0xFEFEFEFEFEFEFEFEULL;
+  lut[static_cast<U8>(Piece::kBlackQueen)] = 0xFEFEFEFEFEFEFEFEULL;
+  lut[static_cast<U8>(Piece::kWhiteKing)] = 0ULL;  // Excluded
+  lut[static_cast<U8>(Piece::kBlackKing)] = 0ULL;  // Excluded
   return lut;
 }
 
@@ -128,7 +163,7 @@ constexpr U8 kInvalidSlider = 0x80;
 // slots -> knight only; orthogonal ray slots -> rook/queen; diagonal ray slots
 // -> bishop/queen, except the first diagonal step, which could also be a pawn
 // of the appropriate color (pawns only threaten one square diagonally).
-inline constexpr std::array<U8, 64> kIncomingThreatsMask = {
+inline constexpr Vector kIncomingThreatsMask = {
     detail::kHors, detail::kOrnr, detail::kOrth, detail::kOrth,
     detail::kOrth, detail::kOrth, detail::kOrth, detail::kOrth,  // N
     detail::kHors, detail::kBpnr, detail::kDiag, detail::kDiag,
@@ -148,7 +183,7 @@ inline constexpr std::array<U8, 64> kIncomingThreatsMask = {
 };
 
 // Same idea except restricted to sliders only.
-inline constexpr std::array<U8, 64> kIncomingSlidersMask = {
+inline constexpr Vector kIncomingSlidersMask = {
     detail::kInvalidSlider, detail::kOrth, detail::kOrth, detail::kOrth,
     detail::kOrth,          detail::kOrth, detail::kOrth, detail::kOrth,  // N
     detail::kInvalidSlider, detail::kDiag, detail::kDiag, detail::kDiag,
@@ -167,22 +202,21 @@ inline constexpr std::array<U8, 64> kIncomingSlidersMask = {
     detail::kDiag,          detail::kDiag, detail::kDiag, detail::kDiag,  // NW
 };
 
-// Given a BitRays with sparse bits marking "first occupant" per
-// ray, fills every bit at-or-beyond that point in the same ray. A single
-// add + mask + subtract does all 8 direction-lanes in parallel. Magic!
-constexpr BitRays RayFill(BitRays br) noexcept {
-  constexpr U64 kAddMask = 0x7E7E7E7E7E7E7E7EULL;
-  constexpr U64 kHighbitMask = 0x8080808080808080ULL;
-  br = (br + kAddMask) & kHighbitMask;
-  return br - (br >> 7);
-}
-
 // Given a piece and a "closest occupant per ray" vector for its square, return
 // only the slots that piece is actually capable of attacking through.
-constexpr BitRays OutgoingThreats(PieceType piece_type,
-                                  Color color,
+constexpr BitRays OutgoingThreats(Piece coloured_piece,
                                   BitRays closest) noexcept {
-  return kOutgoingThreats[PieceIndex(piece_type, color)] & closest;
+  return kOutgoingThreats[coloured_piece] & closest;
+}
+
+// Return the slots containing pieces that attack the focus square
+inline BitRays IncomingThreats(Vector bits, BitRays closest) noexcept {
+  return simd::NonZeroMask<64>(bits & kIncomingThreatsMask) & closest;
+}
+
+// Return the slots containing sliders that attack the focus square
+inline BitRays IncomingSliders(Vector bits, BitRays closest) noexcept {
+  return simd::NonZeroMask<64>(bits & kIncomingSlidersMask) & closest;
 }
 
 }  // namespace nnue::geometry
