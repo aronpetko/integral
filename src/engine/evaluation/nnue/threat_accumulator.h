@@ -14,9 +14,31 @@ struct ThreatAccumulatorChange {
   static constexpr int kMaxPawnPairRows = 16 * 15 / 2;
 
   struct ThreatChangeInfo {
-    Square attacker_square;
-    Square victim_square;
-    U8 pair;
+    ThreatChangeInfo() = default;
+
+    ThreatChangeInfo(Square attacker_square,
+                     Square victim_square,
+                     Piece attacker,
+                     Piece victim) {
+      raw = static_cast<U32>(attacker_square) << 24 |
+            static_cast<U32>(victim_square) << 16 |
+            threats::PackThreatPair(attacker, victim);
+    }
+
+    [[nodiscard]] Square attacker_square() const {
+      return {static_cast<U8>(raw >> 24)};
+    }
+
+    [[nodiscard]] Square victim_square() const {
+      return {static_cast<U8>(raw >> 16)};
+    }
+
+    [[nodiscard]] U8 pair() const {
+      return static_cast<U8>(raw);
+    }
+
+   private:
+    U32 raw;
   };
 
   struct PawnPairChangeInfo {

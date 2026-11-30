@@ -64,26 +64,58 @@ void ThreatAccumulatorChange::PushFocusThreats(
     Piece focus_piece,
     // The focus square
     Square focus_square) {
+#if BUILD_HAS_AVX512VBMI
+  if (!br) return;
+
+  static_assert(sizeof(ThreatChangeInfo) == sizeof(U32));
+  assert(std::popcount(br) <= 8);
+
+  const auto compress = [br](geometry::Vector v) {
+    return std::bit_cast<simd::Vector<U32, 8>>(
+        _mm256_cvtepu8_epi32(_mm512_castsi512_si128(
+            _mm512_maskz_compress_epi8(br, std::bit_cast<__m512i>(v)))));
+  };
+
+  const auto non_focus_squares = compress(squares);
+  const auto non_focus_pieces = compress(pieces);
+  const auto focus_squares = simd::Set<U32, 8>(focus_square);
+  const auto focus_pieces = simd::Set<U32, 8>(focus_piece);
+
+  // Incoming: threat is from non-focus to focus
+  // Outgoing: threat is from focus to non-focus
+  const auto to_write = kThreatDirection == ThreatDirection::Incoming
+                          ? (non_focus_squares << 24 | focus_squares << 16 |
+                             non_focus_pieces << 4 | focus_pieces)
+                          : (focus_squares << 24 | non_focus_squares << 16 |
+                             focus_pieces << 4 | non_focus_pieces);
+
+  (kPutPiece ? threat_adds : threat_subs)
+      .UnsafeWrite([&](ThreatChangeInfo* ptr) {
+        _mm256_storeu_si256((__m256i*)ptr, to_write);
+        return std::popcount(br);
+      });
+#else
   for (; br != 0; br &= br - 1) {
     int index = std::countr_zero(br);
 
     switch (kThreatDirection) {
       case ThreatDirection::Incoming:
         PushChangeInfo<kPutPiece>(
-            {.attacker_square = squares[index],
-             .victim_square = focus_square,
-             .pair = threats::PackThreatPair(static_cast<Piece>(pieces[index]),
-                                             focus_piece)});
+            ThreatChangeInfo{squares[index],
+                             focus_square,
+                             static_cast<Piece>(pieces[index]),
+                             focus_piece});
         break;
       case ThreatDirection::Outgoing:
         PushChangeInfo<kPutPiece>(
-            {.attacker_square = focus_square,
-             .victim_square = squares[index],
-             .pair = threats::PackThreatPair(
-                 focus_piece, static_cast<Piece>(pieces[index]))});
+            ThreatChangeInfo{focus_square,
+                             squares[index],
+                             focus_piece,
+                             static_cast<Piece>(pieces[index])});
         break;
     }
   }
+#endif
 }
 
 template void ThreatAccumulatorChange::
@@ -129,11 +161,11 @@ void ThreatAccumulatorChange::PushDiscoveredThreats(
     int slider_index = std::countr_zero(sliders);
     int victim_index = (std::countr_zero(victims) + 32) % 64;
 
-    PushChangeInfo<kAddChange>({.attacker_square = squares[slider_index],
-                                .victim_square = squares[victim_index],
-                                .pair = threats::PackThreatPair(
-                                    static_cast<Piece>(pieces[slider_index]),
-                                    static_cast<Piece>(pieces[victim_index]))});
+    PushChangeInfo<kAddChange>(
+        ThreatChangeInfo{squares[slider_index],
+                         squares[victim_index],
+                         static_cast<Piece>(pieces[slider_index]),
+                         static_cast<Piece>(pieces[victim_index])});
   }
 }
 
@@ -321,9 +353,9 @@ void ThreatPerspectiveAccumulator::ApplyChange(
   for (int i = 0; i < change.threat_adds.Size(); ++i) {
     const auto& add = change.threat_adds[i];
     const auto [row, valid] =
-        ThreatFeaturePolicy::FeatureRow(add.pair ^ pair_flip,
-                                        add.attacker_square ^ square_flip,
-                                        add.victim_square ^ square_flip);
+        ThreatFeaturePolicy::FeatureRow(add.pair() ^ pair_flip,
+                                        add.attacker_square() ^ square_flip,
+                                        add.victim_square() ^ square_flip);
     __builtin_prefetch(row);
     add_rows[num_add] = row;
     num_add += valid;
@@ -331,9 +363,9 @@ void ThreatPerspectiveAccumulator::ApplyChange(
   for (int i = 0; i < change.threat_subs.Size(); ++i) {
     const auto& sub = change.threat_subs[i];
     const auto [row, valid] =
-        ThreatFeaturePolicy::FeatureRow(sub.pair ^ pair_flip,
-                                        sub.attacker_square ^ square_flip,
-                                        sub.victim_square ^ square_flip);
+        ThreatFeaturePolicy::FeatureRow(sub.pair() ^ pair_flip,
+                                        sub.attacker_square() ^ square_flip,
+                                        sub.victim_square() ^ square_flip);
     __builtin_prefetch(row);
     sub_rows[num_sub] = row;
     num_sub += valid;
