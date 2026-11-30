@@ -1,8 +1,6 @@
 #ifndef INTEGRAL_THREAT_ACCUMULATOR_H
 #define INTEGRAL_THREAT_ACCUMULATOR_H
 
-#include <tuple>
-
 #include "pawn_pair/pawn_pair_features.h"
 #include "perspective_accumulator.h"
 #include "psqt_accumulator.h"
@@ -19,11 +17,6 @@ struct ThreatAccumulatorChange {
     Square attacker_square;
     Square victim_square;
     U8 pair;
-
-    bool operator<(const ThreatChangeInfo& other) const {
-      return std::tie(attacker_square, victim_square, pair) <
-             std::tie(other.attacker_square, other.victim_square, other.pair);
-    }
   };
 
   struct PawnPairChangeInfo {
@@ -34,9 +27,6 @@ struct ThreatAccumulatorChange {
     Outgoing,
     Incoming,
   };
-
-  template <bool kAddChange, char which>
-  void PushChangeInfoDebug(ThreatChangeInfo info);
 
   template <bool kAddChange>
   void PushChangeInfo(ThreatChangeInfo info);
