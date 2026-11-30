@@ -25,7 +25,7 @@ constexpr U8 kKing = 0x40;
 
 }  // namespace bit
 
-// Transform a vector of coloured pieces into a vector of bit flags.
+// Transform a vector of colored pieces into a vector of bit flags.
 inline Vector TranslateColoredPiecesToBits(Vector pieces) noexcept {
   constexpr simd::Vector<U8, 16> lut{
       bit::kWhitePawn,
@@ -48,6 +48,61 @@ inline Vector TranslateColoredPiecesToBits(Vector pieces) noexcept {
 
   return simd::PermuteBytes(lut, pieces);
 }
+
+constexpr std::array<U8, 16> ComputeOutgoingInclusions() noexcept {
+  // Indexed by attacker
+  std::array<U8, 16> lut{};
+  lut[Piece::kWhitePawn] = bit::kKnight | bit::kRook;
+  lut[Piece::kBlackPawn] = bit::kKnight | bit::kRook;
+  lut[Piece::kWhiteKnight] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                             bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kBlackKnight] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                             bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kWhiteBishop] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                             bit::kBishop | bit::kRook;
+  lut[Piece::kBlackBishop] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                             bit::kBishop | bit::kRook;
+  lut[Piece::kWhiteRook] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                           bit::kBishop | bit::kRook;
+  lut[Piece::kBlackRook] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                           bit::kBishop | bit::kRook;
+  lut[Piece::kWhiteQueen] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                            bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kBlackQueen] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                            bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kWhiteKing] = 0;
+  lut[Piece::kBlackKing] = 0;
+  return lut;
+}
+
+constexpr std::array<U8, 16> ComputeIncomingInclusions() noexcept {
+  // Indexed by victim
+  std::array<U8, 16> lut{};
+  lut[Piece::kWhitePawn] =
+      bit::kKnight | bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kBlackPawn] =
+      bit::kKnight | bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kWhiteKnight] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                             bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kBlackKnight] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                             bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kWhiteBishop] =
+      bit::kKnight | bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kBlackBishop] =
+      bit::kKnight | bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kWhiteRook] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                           bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kBlackRook] = bit::kWhitePawn | bit::kBlackPawn | bit::kKnight |
+                           bit::kBishop | bit::kRook | bit::kQueen;
+  lut[Piece::kWhiteQueen] = bit::kKnight | bit::kQueen;
+  lut[Piece::kBlackQueen] = bit::kKnight | bit::kQueen;
+  lut[Piece::kWhiteKing] = 0;
+  lut[Piece::kBlackKing] = 0;
+  return lut;
+}
+
+inline constexpr auto kOutgoingInclusionsTable = ComputeOutgoingInclusions();
+inline constexpr auto kIncomingInclusionsTable = ComputeIncomingInclusions();
 
 // Given a "focus" square, which byte-slot in the ray-vector layout does square
 // 'i' occupy relative to focus.
@@ -84,7 +139,7 @@ inline constexpr auto kPermutation = ComputePermutation();
 // Permute the mailbox, such that, for each i from 0 to 63:
 //    result[i] = mailbox[square[i]]
 //
-// The resulting vector contains coloured pieces such that the piece at index i
+// The resulting vector contains colored pieces such that the piece at index i
 // of the vector would be at square squares[i] on the chess board.
 inline Vector PermuteMailbox(
     Vector squares, const std::array<Piece, kSquareCount>& mailbox) noexcept {
@@ -130,18 +185,18 @@ constexpr BitRays BitRayFill(BitRays br) noexcept {
 // capable of using. Kings are zeroed out.
 constexpr std::array<BitRays, 16> ComputeOutgoingThreats() noexcept {
   std::array<BitRays, 16> lut{};
-  lut[static_cast<U8>(Piece::kWhitePawn)] = 0x0200000000000200ULL;
-  lut[static_cast<U8>(Piece::kBlackPawn)] = 0x0000020002000000ULL;
-  lut[static_cast<U8>(Piece::kWhiteKnight)] = 0x0101010101010101ULL;
-  lut[static_cast<U8>(Piece::kBlackKnight)] = 0x0101010101010101ULL;
-  lut[static_cast<U8>(Piece::kWhiteBishop)] = 0xFE00FE00FE00FE00ULL;
-  lut[static_cast<U8>(Piece::kBlackBishop)] = 0xFE00FE00FE00FE00ULL;
-  lut[static_cast<U8>(Piece::kWhiteRook)] = 0x00FE00FE00FE00FEULL;
-  lut[static_cast<U8>(Piece::kBlackRook)] = 0x00FE00FE00FE00FEULL;
-  lut[static_cast<U8>(Piece::kWhiteQueen)] = 0xFEFEFEFEFEFEFEFEULL;
-  lut[static_cast<U8>(Piece::kBlackQueen)] = 0xFEFEFEFEFEFEFEFEULL;
-  lut[static_cast<U8>(Piece::kWhiteKing)] = 0ULL;  // Excluded
-  lut[static_cast<U8>(Piece::kBlackKing)] = 0ULL;  // Excluded
+  lut[Piece::kWhitePawn] = 0x0200000000000200ULL;
+  lut[Piece::kBlackPawn] = 0x0000020002000000ULL;
+  lut[Piece::kWhiteKnight] = 0x0101010101010101ULL;
+  lut[Piece::kBlackKnight] = 0x0101010101010101ULL;
+  lut[Piece::kWhiteBishop] = 0xFE00FE00FE00FE00ULL;
+  lut[Piece::kBlackBishop] = 0xFE00FE00FE00FE00ULL;
+  lut[Piece::kWhiteRook] = 0x00FE00FE00FE00FEULL;
+  lut[Piece::kBlackRook] = 0x00FE00FE00FE00FEULL;
+  lut[Piece::kWhiteQueen] = 0xFEFEFEFEFEFEFEFEULL;
+  lut[Piece::kBlackQueen] = 0xFEFEFEFEFEFEFEFEULL;
+  lut[Piece::kWhiteKing] = 0ULL;  // Excluded
+  lut[Piece::kBlackKing] = 0ULL;  // Excluded
   return lut;
 }
 
@@ -205,14 +260,23 @@ inline constexpr Vector kIncomingSlidersMask = {
 
 // Given a piece and a "closest occupant per ray" vector for its square, return
 // only the slots that piece is actually capable of attacking through.
-constexpr BitRays OutgoingThreats(Piece coloured_piece,
+constexpr BitRays OutgoingThreats(Piece colored_piece,
+                                  Vector bits,
                                   BitRays closest) noexcept {
-  return kOutgoingThreats[coloured_piece] & closest;
+  return kOutgoingThreats[colored_piece] &
+         simd::NonZeroMask<64>(
+             bits & simd::Set(kOutgoingInclusionsTable[colored_piece])) &
+         closest;
 }
 
 // Return the slots containing pieces that attack the focus square
-inline BitRays IncomingThreats(Vector bits, BitRays closest) noexcept {
-  return simd::NonZeroMask<64>(bits & kIncomingThreatsMask) & closest;
+inline BitRays IncomingThreats(Piece colored_piece,
+                               Vector bits,
+                               BitRays closest) noexcept {
+  return simd::NonZeroMask<64>(
+             bits & kIncomingThreatsMask &
+             simd::Set(kIncomingInclusionsTable[colored_piece])) &
+         closest;
 }
 
 // Return the slots containing sliders that attack the focus square

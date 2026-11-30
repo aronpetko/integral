@@ -159,8 +159,8 @@ void ThreatAccumulatorChange::UpdateThreatsForPiece(const BoardState& state,
   auto bits = geometry::TranslateColoredPiecesToBits(pieces);
 
   BitRays closest = geometry::ClosestOccupied(bits);
-  BitRays outgoing = geometry::OutgoingThreats(colored_piece, closest);
-  BitRays incoming = geometry::IncomingThreats(bits, closest);
+  BitRays outgoing = geometry::OutgoingThreats(colored_piece, bits, closest);
+  BitRays incoming = geometry::IncomingThreats(colored_piece, bits, closest);
 
   if (TypeFromColoredPiece(colored_piece) != PieceType::kKing) {
     PushFocusThreats<kPutPiece, ThreatDirection::Outgoing>(
