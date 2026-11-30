@@ -85,11 +85,6 @@ struct ThreatAccumulatorChange {
   List<PawnPairChangeInfo, kMaxPawnPairRows> pawn_pair_adds;
   List<PawnPairChangeInfo, kMaxPawnPairRows> pawn_pair_subs;
 
-  List<ThreatChangeInfo, kMaxThreatRows> threat_adds_debug_a;
-  List<ThreatChangeInfo, kMaxThreatRows> threat_subs_debug_a;
-  List<ThreatChangeInfo, kMaxThreatRows> threat_adds_debug_b;
-  List<ThreatChangeInfo, kMaxThreatRows> threat_subs_debug_b;
-
   void Clear() {
     threat_adds.Clear(), threat_subs.Clear();
     pawn_pair_adds.Clear(), pawn_pair_subs.Clear();

@@ -273,17 +273,6 @@ struct BoardState {
            9 * Queens().PopCount();
   }
 
-  void Dump() const {
-    constexpr char kPieceChars[14] = "PpNnBbRrQqKk.";
-    for (int rank = 7; rank >= 0; --rank) {
-      for (int file = 0; file < 8; ++file) {
-        int square = rank * 8 + file;
-        fmt::print(" {}", kPieceChars[mailbox[square]]);
-      }
-      fmt::println("");
-    }
-  }
-
   std::array<BitBoard, kNumPieceTypes> piece_bbs;
   std::array<BitBoard, 2> side_bbs;
   std::array<Piece, kSquareCount> mailbox;
