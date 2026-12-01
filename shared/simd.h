@@ -634,13 +634,13 @@ template <std::size_t N>
 #endif
 #if BUILD_HAS_AVX2
   if constexpr (N == 32)
-    return ~_mm256_movemask_epi8(
-        _mm256_cmpeq_epi8(std::bit_cast<__m256i>(v), _mm256_setzero_si256()));
+    return 0xFFFFFFFF ^ _mm256_movemask_epi8(_mm256_cmpeq_epi8(
+                            std::bit_cast<__m256i>(v), _mm256_setzero_si256()));
 #endif
 #if BUILD_HAS_SSE41
   if constexpr (N == 16)
-    return ~_mm_movemask_epi8(
-        _mm_cmpeq_epi8(std::bit_cast<__m128i>(v), _mm_setzero_si128()));
+    return 0xFFFF ^ _mm_movemask_epi8(_mm_cmpeq_epi8(std::bit_cast<__m128i>(v),
+                                                     _mm_setzero_si128()));
 #endif
 #if BUILD_HAS_NEON
   if constexpr (N == 16) {

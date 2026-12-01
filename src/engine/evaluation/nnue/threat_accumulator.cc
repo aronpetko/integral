@@ -91,12 +91,13 @@ void ThreatAccumulatorChange::PushFocusThreats(
 
   (kPutPiece ? threat_adds : threat_subs)
       .UnsafeWrite([&](ThreatChangeInfo* ptr) {
-        _mm256_storeu_si256((__m256i*)ptr, to_write);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(ptr),
+                            std::bit_cast<__m256i>(to_write));
         return std::popcount(br);
       });
 #else
   for (; br != 0; br &= br - 1) {
-    int index = std::countr_zero(br);
+    const int index = std::countr_zero(br);
 
     switch (kThreatDirection) {
       case ThreatDirection::Incoming:
@@ -186,13 +187,14 @@ void ThreatAccumulatorChange::PushDiscoveredThreats(
 
   (kAddChange ? threat_adds : threat_subs)
       .UnsafeWrite([&](ThreatChangeInfo* ptr) {
-        _mm256_storeu_si256((__m256i*)ptr, to_write);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(ptr),
+                            std::bit_cast<__m256i>(to_write));
         return std::popcount(sliders);
       });
 #else
   for (; sliders && victims; sliders &= sliders - 1, victims &= victims - 1) {
-    int slider_index = std::countr_zero(sliders);
-    int victim_index = (std::countr_zero(victims) + 32) % 64;
+    const int slider_index = std::countr_zero(sliders);
+    const int victim_index = (std::countr_zero(victims) + 32) % 64;
 
     PushChangeInfo<kAddChange>(
         ThreatChangeInfo{squares[slider_index],
@@ -220,13 +222,15 @@ void ThreatAccumulatorChange::UpdateThreatsForPiece(const BoardState& state,
                                                     Square square) {
   using BitRays = geometry::BitRays;
 
-  auto squares = geometry::kPermutation[square];
-  auto pieces = geometry::PermuteMailbox(squares, state.mailbox);
-  auto bits = geometry::TranslateColoredPiecesToBits(pieces);
+  const auto squares = geometry::Permuation(square);
+  const auto pieces = geometry::PermuteMailbox(squares, state.mailbox);
+  const auto bits = geometry::TranslateColoredPiecesToBits(pieces);
 
-  BitRays closest = geometry::ClosestOccupied(bits);
-  BitRays outgoing = geometry::OutgoingThreats(colored_piece, bits, closest);
-  BitRays incoming = geometry::IncomingThreats(colored_piece, bits, closest);
+  const BitRays closest = geometry::ClosestOccupied(bits);
+  const BitRays outgoing =
+      geometry::OutgoingThreats(colored_piece, bits, closest);
+  const BitRays incoming =
+      geometry::IncomingThreats(colored_piece, bits, closest);
 
   PushFocusThreats<kPutPiece, ThreatDirection::Outgoing>(
       squares, pieces, outgoing, colored_piece, square);
@@ -234,11 +238,11 @@ void ThreatAccumulatorChange::UpdateThreatsForPiece(const BoardState& state,
       squares, pieces, incoming, colored_piece, square);
 
   if constexpr (kChangesOccupancy) {
-    BitRays sliders = geometry::IncomingSliders(bits, closest);
+    const BitRays sliders = geometry::IncomingSliders(bits, closest);
 
-    BitRays slider_victims = std::rotr(
+    const BitRays slider_victims = std::rotr(
         closest & geometry::NonKing(bits) & 0xFEFEFEFEFEFEFEFEULL, 32);
-    BitRays valid_slider_threat =
+    const BitRays valid_slider_threat =
         geometry::BitRayFill(slider_victims) & geometry::BitRayFill(sliders);
 
     PushDiscoveredThreats<!kPutPiece>(squares,

@@ -106,7 +106,7 @@ inline constexpr auto kIncomingInclusionsTable = ComputeIncomingInclusions();
 
 // Given a "focus" square, which byte-slot in the ray-vector layout does square
 // 'i' occupy relative to focus.
-constexpr std::array<Vector, 64> ComputePermutation() noexcept {
+constexpr std::array<std::array<U8, 64>, 64> ComputePermutation() noexcept {
   constexpr std::array<int, 64> kOffsets = {
       0x1F, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70,  // N
       0x21, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,  // NE
@@ -118,7 +118,7 @@ constexpr std::array<Vector, 64> ComputePermutation() noexcept {
       0x0E, 0x0F, 0x1E, 0x2D, 0x3C, 0x4B, 0x5A, 0x69,  // NW
   };
 
-  std::array<Vector, 64> permutations{};
+  std::array<std::array<U8, 64>, 64> permutations{};
 
   for (int focus = 0; focus < 64; ++focus) {
     for (int i = 0; i < 64; ++i) {
@@ -135,6 +135,10 @@ constexpr std::array<Vector, 64> ComputePermutation() noexcept {
 }
 
 inline constexpr auto kPermutation = ComputePermutation();
+
+inline Vector Permuation(Square focus_square) {
+  return simd::Load<U8, 64>(kPermutation[focus_square].data());
+}
 
 // Permute the mailbox, such that, for each i from 0 to 63:
 //    result[i] = mailbox[square[i]]
@@ -162,7 +166,7 @@ inline BitRays NonKing(Vector bits) {
 // Slot is set if that square is:
 // 1. Visible from the focus square (by a super-piece on that square).
 // 2. Is occupied by a piece.
-constexpr BitRays ClosestOccupied(Vector bits) {
+inline BitRays ClosestOccupied(Vector bits) {
   const BitRays occupied = simd::NonZeroMask<64>(bits);
   const BitRays o = occupied | 0x8181818181818181ULL;
   // o ^ (o - 2r) trick
@@ -260,12 +264,13 @@ inline constexpr Vector kIncomingSlidersMask = {
 
 // Given a piece and a "closest occupant per ray" vector for its square, return
 // only the slots that piece is actually capable of attacking through.
-constexpr BitRays OutgoingThreats(Piece colored_piece,
-                                  Vector bits,
-                                  BitRays closest) noexcept {
+inline BitRays OutgoingThreats(Piece colored_piece,
+                               Vector bits,
+                               BitRays closest) noexcept {
   return kOutgoingThreats[colored_piece] &
          simd::NonZeroMask<64>(
-             bits & simd::Set(kOutgoingInclusionsTable[colored_piece])) &
+             bits &
+             simd::Set<U8, 64>(kOutgoingInclusionsTable[colored_piece])) &
          closest;
 }
 
@@ -275,7 +280,7 @@ inline BitRays IncomingThreats(Piece colored_piece,
                                BitRays closest) noexcept {
   return simd::NonZeroMask<64>(
              bits & kIncomingThreatsMask &
-             simd::Set(kIncomingInclusionsTable[colored_piece])) &
+             simd::Set<U8, 64>(kIncomingInclusionsTable[colored_piece])) &
          closest;
 }
 
