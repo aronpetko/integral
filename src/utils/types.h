@@ -61,6 +61,35 @@ constexpr Color RelativeColor(Color color, Color perspective) {
   return Color(color ^ perspective);
 }
 
+enum Piece : U8 {
+  kWhitePawn,
+  kBlackPawn,
+  kWhiteKnight,
+  kBlackKnight,
+  kWhiteBishop,
+  kBlackBishop,
+  kWhiteRook,
+  kBlackRook,
+  kWhiteQueen,
+  kBlackQueen,
+  kWhiteKing,
+  kBlackKing,
+  kNoPiece,
+};
+
+constexpr Piece PieceFromTypeAndColor(PieceType piece_type, Color color) {
+  return static_cast<Piece>(piece_type << 1 | color);
+}
+
+constexpr PieceType TypeFromColoredPiece(Piece colored_piece) {
+  return static_cast<PieceType>(static_cast<U8>(colored_piece) >> 1);
+}
+
+constexpr Color ColorFromColoredPiece(Piece colored_piece) {
+  if (colored_piece == Piece::kNoPiece) return Color::kNoColor;
+  return static_cast<Color>(static_cast<U8>(colored_piece) & 1);
+}
+
 enum class Direction : int {
   kNorth,
   kSouth,

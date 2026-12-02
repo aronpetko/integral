@@ -226,15 +226,12 @@ inline constexpr auto kAttackTable = ([]() {
   return attack_table;
 })();
 
-[[nodiscard]] constexpr U8 PackThreatPair(PieceType attacker,
-                                          Color attacker_color,
-                                          PieceType victim,
-                                          Color victim_color) {
-  return attacker << 5 | attacker_color << 4 | victim << 1 | victim_color;
+[[nodiscard]] constexpr U8 PackThreatPair(Piece attacker, Piece victim) {
+  return static_cast<U8>(attacker) << 4 | static_cast<U8>(victim);
 }
 
 constexpr U8 kThreatPairColorFlip =
-    PackThreatPair(kPawn, kBlack, kPawn, kBlack);
+    PackThreatPair(Piece::kBlackPawn, Piece::kBlackPawn);
 constexpr std::size_t kThreatPairCount = PieceType::kNumPieceTypes << 5;
 
 inline constexpr auto kPairFeatureOffsets = ([]() {
@@ -244,10 +241,11 @@ inline constexpr auto kPairFeatureOffsets = ([]() {
     for (int attacker = 0; attacker < PieceType::kNumPieceTypes; ++attacker) {
       for (const auto victim_side : {Color::kWhite, Color::kBlack}) {
         for (int victim = 0; victim < PieceType::kNumPieceTypes; ++victim) {
-          const auto pair = PackThreatPair(static_cast<PieceType>(attacker),
-                                           attacker_side,
-                                           static_cast<PieceType>(victim),
-                                           victim_side);
+          const auto pair = PackThreatPair(
+              PieceFromTypeAndColor(static_cast<PieceType>(attacker),
+                                    attacker_side),
+              PieceFromTypeAndColor(static_cast<PieceType>(victim),
+                                    victim_side));
           for (int forward = 0; forward < 2; ++forward) {
             pair_offsets[pair][forward] =
                 kAttackTable[attacker][attacker_side][victim][victim_side]
