@@ -159,7 +159,7 @@ class BinPackFormatter : public OutputFormatter {
     converted.wdl_outcome = 0;
     converted.evaluation = 0;
     converted.half_move_clock = state.fifty_moves_clock;
-    converted.full_move_number = (state.half_moves + 1) / 2;
+    converted.full_move_number = state.half_moves / 2 + 1;
     return converted;
   }
 

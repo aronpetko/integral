@@ -247,10 +247,11 @@ void GameLoop(const Config &config,
               const Book &book) {
   RandomSeed(thread_id, GetCurrentTimeMilliseconds());
 
-  constexpr int kWinThreshold = 2500;
+  constexpr int kWinThreshold = 1000;
   constexpr int kWinPliesThreshold = 5;
-  constexpr int kDrawThreshold = 2;
-  constexpr int kDrawPliesThreshold = 8;
+  constexpr int kDrawThreshold = 10;
+  constexpr int kDrawPliesThreshold = 10;
+  constexpr int kDrawMinPly = 80;
 
   search::TimeConfig time_config{.nodes = config.hard_node_limit,
                                  .soft_nodes = config.soft_node_limit};
@@ -299,14 +300,12 @@ void GameLoop(const Config &config,
           // Return the correct score depending on who is getting checkmated
           wdl_outcome = score > 0;
         } else {
-          if (score >= kWinThreshold) {
-            ++win_plies, loss_plies = draw_plies = 0;
-          } else if (score <= -kWinThreshold) {
-            ++loss_plies, win_plies = draw_plies = 0;
-          } else if (std::abs(score) <= kDrawThreshold &&
-                     state.half_moves >= 200) {
-            ++draw_plies, win_plies = loss_plies = 0;
-          }
+          win_plies = score >= kWinThreshold ? win_plies + 1 : 0;
+          loss_plies = score <= -kWinThreshold ? loss_plies + 1 : 0;
+          draw_plies = std::abs(score) <= kDrawThreshold &&
+                               state.half_moves >= kDrawMinPly
+                         ? draw_plies + 1
+                         : 0;
 
           if (win_plies >= kWinPliesThreshold) {
             wdl_outcome = 1.0;
@@ -318,6 +317,7 @@ void GameLoop(const Config &config,
         }
       }
 
+      formatter.PushMove(best_move, state.turn, score);
       thread->board.MakeMove(best_move);
 
       // Check for draw here since search doesn't terminate with an adjudicated
@@ -325,10 +325,7 @@ void GameLoop(const Config &config,
       if (thread->board.IsRepetition(0) ||
           thread->board.IsInsufficientMaterial()) {
         wdl_outcome = 0.5;
-        break;
       }
-
-      formatter.PushMove(best_move, state.turn, score);
 
       if (wdl_outcome) {
         break;
@@ -419,6 +416,7 @@ void Generate(Config config) {
   std::mutex output_mutex;
   for (int i = 0; i < config.num_threads; i++) {
     threads.emplace_back([&config, i, &book, &output_stream, &output_mutex]() {
+      nnue::UseNetworkForNode(std::nullopt);
       GameLoop(config, i, output_stream, output_mutex, *book);
     });
   }
