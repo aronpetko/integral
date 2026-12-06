@@ -236,8 +236,10 @@ void Searcher::IterativeDeepening(Thread &thread) {
 #endif
 
   // Adjust based on prior search scores in similar positions
+  const auto pre_corrected_static_eval = static_eval;
   static_eval = thread.history.correction_history->CorrectStaticEval(
       state, stack, static_eval);
+  stack->correction = static_eval - pre_corrected_static_eval;
 
 #ifndef DATAGEN
   // Adjust based on proximity to a fifty-move-rule draw
@@ -658,7 +660,7 @@ Score Searcher::PVSearch(Thread &thread,
   Score raw_static_eval;
   if (stack->in_check) {
     stack->static_eval = stack->eval = raw_static_eval = kScoreNone;
-    stack->eval_complexity = 0;
+    stack->eval_complexity = stack->correction = 0;
   } else if (!stack->excluded_tt_move) {
     raw_static_eval =
         tt_static_eval != kScoreNone ? tt_static_eval : eval::Evaluate(board);
@@ -730,8 +732,7 @@ Score Searcher::PVSearch(Thread &thread,
 
   if (!in_pv_node && !stack->in_check && stack->eval < kTBWinInMaxPlyScore) {
     if (prev_stack->reduction >= kHindsightDepthReduction &&
-        !stack->excluded_tt_move &&
-        (!opponent_worsening || stack->eval - 30 >= stack->static_eval)) {
+        !stack->excluded_tt_move && !opponent_worsening) {
       ++depth;
     }
 
@@ -1066,12 +1067,18 @@ Score Searcher::PVSearch(Thread &thread,
       // No move was able to beat the TT entries score, so we extend the TT
       // move's search
       if (tt_move_excluded_score < new_beta) {
+        const Score correction_value_margin =
+            16 * std::abs(stack->correction) / 64;
+        const Score double_extend_margin = kSeDoubleMargin -
+                                           kSePvDoubleMargin * in_pv_node -
+                                           correction_value_margin;
+        const Score triple_extend_margin =
+            kSeTripleMargin - correction_value_margin;
         // Extend more if the TT move is singular by a big margin
-        if (tt_move_excluded_score <
-            new_beta - kSeDoubleMargin - kSePvDoubleMargin * in_pv_node) {
+        if (tt_move_excluded_score < double_extend_margin) {
           extensions =
               2 + (!in_pv_node && is_quiet &&
-                   tt_move_excluded_score < new_beta - kSeTripleMargin);
+                   tt_move_excluded_score < new_beta - triple_extend_margin);
           depth += !in_pv_node && depth < kSeDepthExtensionDepth;
         } else {
           extensions = 1;

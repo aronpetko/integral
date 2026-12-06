@@ -56,7 +56,7 @@ struct StackEntry {
   // Number of ply from root
   I32 ply;
   // Scores at this ply
-  Score static_eval, eval, score, eval_complexity;
+  Score static_eval, eval, score, eval_complexity, correction;
   I64 history_score;
   // Best moves following down this ply
   PVLine pv;
@@ -95,6 +95,7 @@ struct StackEntry {
         static_eval(kScoreNone),
         eval(kScoreNone),
         eval_complexity(0),
+        correction(0),
         history_score(0),
         move(Move::NullMove()),
         excluded_tt_move(Move::NullMove()),
