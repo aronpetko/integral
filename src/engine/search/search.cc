@@ -731,8 +731,7 @@ Score Searcher::PVSearch(Thread &thread,
   if (!in_pv_node && !stack->in_check && stack->eval < kTBWinInMaxPlyScore) {
     if (prev_stack->reduction >= kHindsightDepthReduction &&
         !stack->excluded_tt_move &&
-        (!opponent_worsening ||
-         can_use_tt_eval && stack->eval - 30 >= stack->static_eval)) {
+        (!opponent_worsening || stack->eval - 30 >= stack->static_eval)) {
       ++depth;
     }
 
