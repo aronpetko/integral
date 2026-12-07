@@ -1070,7 +1070,7 @@ Score Searcher::PVSearch(Thread &thread,
         const int double_margin =
             kSeDoubleMargin + kSePvDoubleMargin * in_pv_node -
             kSeTTMoveHistDoubleScale *
-                history.tt_move_history->GetScore() / 127649;
+                history.tt_move_history->GetScore() / 131072;
         if (tt_move_excluded_score < new_beta - double_margin) {
           extensions =
               2 + (!in_pv_node && is_quiet &&
