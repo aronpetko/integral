@@ -14,26 +14,32 @@ namespace move_gen {
 
 namespace {
 
+inline constexpr auto kIota = [] {
+  std::array<U8, 64> iota{};
+  for (U8 i = 0; i < 64; i++) iota[i] = i;
+  return iota;
+}();
+
 inline void AddMoves(MoveList &move_list, Square from, BitBoard to_bb) {
 #if BUILD_HAS_AVX512VBMI2
   if (!to_bb) return;
 
-  constexpr auto iota = [] {
-    std::array<U8, 64> iota{};
-    for (U8 i = 0; i < 64; i++) iota[i] = i;
-    return iota;
-  }();
+  constexpr size_t kMaxCount = 16;
+  assert(to_bb.PopCount() <= kMaxCount);
+  using V = simd::Vector<U16, kMaxCount>;
 
   const auto mask = to_bb.AsU64();
 
-  const auto to_vec = _mm256_cvtepi8_epi16(_mm512_castsi512_si128(
-      _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(iota.data()))));
-  const auto from_vec = _mm256_set1_epi16(from);
+  const auto to_vec =
+      std::bit_cast<V>(_mm256_cvtepi8_epi16(_mm512_castsi512_si128(
+          _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(kIota.data())))));
+  const auto from_vec = simd::Set<U16, kMaxCount>(from);
 
-  const auto v = _mm256_add_epi16(_mm256_slli_epi16(to_vec, 6), from_vec);
+  const auto v = (to_vec << 6) + from_vec;
 
   move_list.UnsafeWrite([&](Move *ptr) {
-    _mm256_storeu_si256(reinterpret_cast<__m256i *>(ptr), v);
+    _mm256_storeu_si256(reinterpret_cast<__m256i *>(ptr),
+                        std::bit_cast<__m256i>(v));
     return std::popcount(mask);
   });
 #else
@@ -47,22 +53,22 @@ inline void AddQueenMoves(MoveList &move_list, Square from, BitBoard to_bb) {
 #if BUILD_HAS_AVX512VBMI2
   if (!to_bb) return;
 
-  constexpr auto iota = [] {
-    std::array<U8, 64> iota{};
-    for (U8 i = 0; i < 64; i++) iota[i] = i;
-    return iota;
-  }();
+  constexpr size_t kMaxCount = 32;
+  assert(to_bb.PopCount() <= kMaxCount);
+  using V = simd::Vector<U16, kMaxCount>;
 
   const auto mask = to_bb.AsU64();
 
-  const auto to_vec = _mm512_cvtepi8_epi16(_mm512_castsi512_si256(
-      _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(iota.data()))));
-  const auto from_vec = _mm512_set1_epi16(from);
+  const auto to_vec =
+      std::bit_cast<V>(_mm512_cvtepi8_epi16(_mm512_castsi512_si256(
+          _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(kIota.data())))));
+  const auto from_vec = simd::Set<U16, kMaxCount>(from);
 
-  const auto v = _mm512_add_epi16(_mm512_slli_epi16(to_vec, 6), from_vec);
+  const auto v = (to_vec << 6) + from_vec;
 
   move_list.UnsafeWrite([&](Move *ptr) {
-    _mm512_storeu_si512(reinterpret_cast<__m512i *>(ptr), v);
+    _mm512_storeu_si512(reinterpret_cast<__m512i *>(ptr),
+                        std::bit_cast<__m512i>(v));
     return std::popcount(mask);
   });
 #else
@@ -77,23 +83,21 @@ inline void AddPawnMoves(MoveList &move_list, BitBoard to_bb) {
 #if BUILD_HAS_AVX512VBMI2
   if (!to_bb) return;
 
-  constexpr auto iota = [] {
-    std::array<U8, 64> iota{};
-    for (U8 i = 0; i < 64; i++) iota[i] = i;
-    return iota;
-  }();
+  constexpr size_t kMaxCount = 8;
+  assert(to_bb.PopCount() <= kMaxCount);
+  using V = simd::Vector<U16, kMaxCount>;
 
   const auto mask = to_bb.AsU64();
 
-  const auto to_vec = _mm_cvtepi8_epi16(_mm512_castsi512_si128(
-      _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(iota.data()))));
-  const auto offset_vec = _mm_set1_epi16(static_cast<I16>(offset));
+  const auto to_vec = std::bit_cast<V>(_mm_cvtepi8_epi16(_mm512_castsi512_si128(
+      _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(kIota.data())))));
+  const auto offset_vec = simd::Set<U16, kMaxCount>(static_cast<U16>(offset));
 
-  const auto v = _mm_add_epi16(_mm_add_epi16(_mm_slli_epi16(to_vec, 6), to_vec),
-                               offset_vec);
+  const auto v = (to_vec << 6) + (to_vec + offset_vec);
 
   move_list.UnsafeWrite([&](Move *ptr) {
-    _mm_storeu_si128(reinterpret_cast<__m128i *>(ptr), v);
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(ptr),
+                     std::bit_cast<__m128i>(v));
     return std::popcount(mask);
   });
 #else
