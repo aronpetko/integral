@@ -7,6 +7,7 @@
 #include "correction_history.h"
 #include "pawn_history.h"
 #include "quiet_history.h"
+#include "tt_move_history.h"
 
 namespace search::history {
 
@@ -29,6 +30,7 @@ class History {
     continuation_history = std::make_unique<ContinuationHistory>();
     capture_history = std::make_unique<CaptureHistory>();
     pawn_history = std::make_unique<PawnHistory>();
+    tt_move_history = std::make_unique<TTMoveHistory>();
   }
 
   // Correction history is shared between threads, so it's owned and cleared
@@ -38,6 +40,7 @@ class History {
     continuation_history->Clear();
     capture_history->Clear();
     pawn_history->Clear();
+    tt_move_history->Clear();
   }
 
   // Updates every history table that scores quiet moves
@@ -83,6 +86,7 @@ class History {
   std::unique_ptr<CaptureHistory> capture_history;
   std::unique_ptr<PawnHistory> pawn_history;
   std::unique_ptr<ContinuationHistory> continuation_history;
+  std::unique_ptr<TTMoveHistory> tt_move_history;
   // Shared between all search threads
   CorrectionHistory *correction_history = nullptr;
 };

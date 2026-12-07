@@ -1065,9 +1065,13 @@ Score Searcher::PVSearch(Thread &thread,
       // No move was able to beat the TT entries score, so we extend the TT
       // move's search
       if (tt_move_excluded_score < new_beta) {
-        // Extend more if the TT move is singular by a big margin
-        if (tt_move_excluded_score <
-            new_beta - kSeDoubleMargin - kSePvDoubleMargin * in_pv_node) {
+        // Extend more if the TT move is singular by a big margin, and be more
+        // willing to do so when TT moves have historically been the best move
+        const int double_margin =
+            kSeDoubleMargin + kSePvDoubleMargin * in_pv_node -
+            kSeTTMoveHistDoubleScale *
+                history.tt_move_history->GetScore() / 127649;
+        if (tt_move_excluded_score < new_beta - double_margin) {
           extensions =
               2 + (!in_pv_node && is_quiet &&
                    tt_move_excluded_score < new_beta - kSeTripleMargin);
@@ -1308,6 +1312,10 @@ Score Searcher::PVSearch(Thread &thread,
   if (moves_seen == 0) {
     if (stack->excluded_tt_move) return alpha;
     return stack->in_check ? -kMateScore + stack->ply : kDrawScore;
+  }
+
+  if (!in_pv_node && best_move) {
+    history.tt_move_history->Update(best_move == tt_move);
   }
 
   if (best_score >= beta && std::abs(best_score) < kTBWinInMaxPlyScore &&
