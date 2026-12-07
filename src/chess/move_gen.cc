@@ -14,6 +14,7 @@ namespace move_gen {
 
 namespace {
 
+// Vector containing the numbers 0..63
 inline constexpr auto kIota = [] {
   std::array<U8, 64> iota{};
   for (U8 i = 0; i < 64; i++) iota[i] = i;
@@ -30,6 +31,7 @@ inline void AddMoves(MoveList &move_list, Square from, BitBoard to_bb) {
 
   const auto mask = to_bb.AsU64();
 
+  // to_vec contains only the squares set in to_bb (up to 16 values).
   const auto to_vec =
       std::bit_cast<V>(_mm256_cvtepi8_epi16(_mm512_castsi512_si128(
           _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(kIota.data())))));
@@ -59,6 +61,7 @@ inline void AddQueenMoves(MoveList &move_list, Square from, BitBoard to_bb) {
 
   const auto mask = to_bb.AsU64();
 
+  // to_vec contains only the squares set in to_bb (up to 32 values).
   const auto to_vec =
       std::bit_cast<V>(_mm512_cvtepi8_epi16(_mm512_castsi512_si256(
           _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(kIota.data())))));
@@ -89,6 +92,7 @@ inline void AddPawnMoves(MoveList &move_list, BitBoard to_bb) {
 
   const auto mask = to_bb.AsU64();
 
+  // to_vec contains only the squares set in to_bb (up to 8 values).
   const auto to_vec = std::bit_cast<V>(_mm_cvtepi8_epi16(_mm512_castsi512_si128(
       _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(kIota.data())))));
   const auto offset_vec = simd::Set<U16, kMaxCount>(static_cast<U16>(offset));
