@@ -1,10 +1,129 @@
 #include "move_gen.h"
 
+#include <immintrin.h>
+
+#include <bit>
+
+#include "../../shared/simd.h"
 #include "../magics/attacks.h"
 #include "../magics/precomputed.h"
+#include "bitboard.h"
 #include "board.h"
 
 namespace move_gen {
+
+namespace {
+
+inline void AddMoves(MoveList &move_list, Square from, BitBoard to_bb) {
+#if BUILD_HAS_AVX512VBMI2
+  if (!to_bb) return;
+
+  constexpr auto iota = [] {
+    std::array<U8, 64> iota{};
+    for (U8 i = 0; i < 64; i++) iota[i] = i;
+    return iota;
+  }();
+
+  const auto mask = to_bb.AsU64();
+
+  const auto to_vec = _mm256_cvtepi8_epi16(_mm512_castsi512_si128(
+      _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(iota.data()))));
+  const auto from_vec = _mm256_set1_epi16(from);
+
+  const auto v = _mm256_add_epi16(_mm256_slli_epi16(to_vec, 6), from_vec);
+
+  move_list.UnsafeWrite([&](Move *ptr) {
+    _mm256_storeu_si256(reinterpret_cast<__m256i *>(ptr), v);
+    return std::popcount(mask);
+  });
+#else
+  for (Square to : to_bb) {
+    move_list.Push(Move(from, to));
+  }
+#endif
+}
+
+inline void AddQueenMoves(MoveList &move_list, Square from, BitBoard to_bb) {
+#if BUILD_HAS_AVX512VBMI2
+  if (!to_bb) return;
+
+  constexpr auto iota = [] {
+    std::array<U8, 64> iota{};
+    for (U8 i = 0; i < 64; i++) iota[i] = i;
+    return iota;
+  }();
+
+  const auto mask = to_bb.AsU64();
+
+  const auto to_vec = _mm512_cvtepi8_epi16(_mm512_castsi512_si256(
+      _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(iota.data()))));
+  const auto from_vec = _mm512_set1_epi16(from);
+
+  const auto v = _mm512_add_epi16(_mm512_slli_epi16(to_vec, 6), from_vec);
+
+  move_list.UnsafeWrite([&](Move *ptr) {
+    _mm512_storeu_si512(reinterpret_cast<__m512i *>(ptr), v);
+    return std::popcount(mask);
+  });
+#else
+  for (Square to : to_bb) {
+    move_list.Push(Move(from, to));
+  }
+#endif
+}
+
+template <I32 offset>
+inline void AddPawnMoves(MoveList &move_list, BitBoard to_bb) {
+#if BUILD_HAS_AVX512VBMI2
+  if (!to_bb) return;
+
+  constexpr auto iota = [] {
+    std::array<U8, 64> iota{};
+    for (U8 i = 0; i < 64; i++) iota[i] = i;
+    return iota;
+  }();
+
+  const auto mask = to_bb.AsU64();
+
+  const auto to_vec = _mm_cvtepi8_epi16(_mm512_castsi512_si128(
+      _mm512_maskz_compress_epi8(mask, _mm512_loadu_si512(iota.data()))));
+  const auto offset_vec = _mm_set1_epi16(static_cast<I16>(offset));
+
+  const auto v = _mm_add_epi16(_mm_add_epi16(_mm_slli_epi16(to_vec, 6), to_vec),
+                               offset_vec);
+
+  move_list.UnsafeWrite([&](Move *ptr) {
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(ptr), v);
+    return std::popcount(mask);
+  });
+#else
+  for (Square to : to_bb) {
+    const Square from = to + offset;
+    move_list.Push(Move(from, to));
+  }
+#endif
+}
+
+template <I32 offset>
+inline void AddEnPassant(MoveList &move_list, BitBoard to_bb) {
+  for (Square to : to_bb) {
+    const Square from = to + offset;
+    move_list.Push(Move(from, to, MoveType::kEnPassant));
+  }
+}
+
+template <I32 offset>
+void AddPromotions(MoveList &move_list, BitBoard to_bb) {
+  for (Square to : to_bb) {
+    const Square from = to + offset;
+    move_list.Push(Move(from, to, PromotionType::kQueen));
+    move_list.Push(Move(from, to, PromotionType::kKnight));
+    move_list.Push(Move(from, to, PromotionType::kRook));
+    move_list.Push(Move(from, to, PromotionType::kBishop));
+  }
+}
+
+}  // namespace
 
 constexpr std::array<BitBoard, 64> GenerateKnightMasks() {
   std::array<BitBoard, 64> masks{};
@@ -300,13 +419,6 @@ BitBoard RayIntersecting(Square first, Square second) {
   return kRayIntersectingMasks[first][second];
 }
 
-void AddPromotions(Square from, Square to, MoveList &move_list) {
-  move_list.Push(Move(from, to, PromotionType::kQueen));
-  move_list.Push(Move(from, to, PromotionType::kKnight));
-  move_list.Push(Move(from, to, PromotionType::kRook));
-  move_list.Push(Move(from, to, PromotionType::kBishop));
-}
-
 template <MoveGenType move_type>
 void AddPawnMoves(const Board &board, MoveList &move_list) {
   auto &state = board.GetState();
@@ -333,61 +445,42 @@ void AddPawnMoves(const Board &board, MoveList &move_list) {
       // Single pushes
       const BitBoard pushed_pawns =
           Shift<Direction::kNorth>(non_promoting_pawns) & ~occupied;
-      for (Square to : pushed_pawns) {
-        const Square from = to - 8;
-        move_list.Push(Move(from, to));
-      }
+      AddPawnMoves<-8>(move_list, pushed_pawns);
       // Double pushes
-      for (Square to :
-           Shift<Direction::kNorth>(pushed_pawns & kRankMasks[kRank3]) &
-               ~occupied) {
-        const Square from = to - 16;
-        move_list.Push(Move(from, to));
-      }
+      AddPawnMoves<-16>(
+          move_list,
+          Shift<Direction::kNorth>(pushed_pawns & kRankMasks[kRank3]) &
+              ~occupied);
     }
 
     if (move_type & MoveGenType::kNoisy) {
       // Push promotions
-      for (Square to : Shift<Direction::kNorth>(promoting_pawns) & ~occupied) {
-        const Square from = to - 8;
-        AddPromotions(from, to, move_list);
-      }
+      AddPromotions<-8>(move_list,
+                        Shift<Direction::kNorth>(promoting_pawns) & ~occupied);
       // Left capture promotions
-      for (Square to :
-           Shift<Direction::kNorthWest>(promoting_pawns) & their_pieces) {
-        const Square from = to - 7;
-        AddPromotions(from, to, move_list);
-      }
+      AddPromotions<-7>(
+          move_list,
+          Shift<Direction::kNorthWest>(promoting_pawns) & their_pieces);
       // Right capture promotions
-      for (Square to :
-           Shift<Direction::kNorthEast>(promoting_pawns) & their_pieces) {
-        const Square from = to - 9;
-        AddPromotions(from, to, move_list);
-      }
+      AddPromotions<-9>(
+          move_list,
+          Shift<Direction::kNorthEast>(promoting_pawns) & their_pieces);
       // Left captures
-      for (Square to :
-           Shift<Direction::kNorthWest>(non_promoting_pawns) & their_pieces) {
-        const Square from = to - 7;
-        move_list.Push(Move(from, to));
-      }
+      AddPawnMoves<-7>(
+          move_list,
+          Shift<Direction::kNorthWest>(non_promoting_pawns) & their_pieces);
       // Right captures
-      for (Square to :
-           Shift<Direction::kNorthEast>(non_promoting_pawns) & their_pieces) {
-        const Square from = to - 9;
-        move_list.Push(Move(from, to));
-      }
+      AddPawnMoves<-9>(
+          move_list,
+          Shift<Direction::kNorthEast>(non_promoting_pawns) & their_pieces);
       // En passant captures
       if (en_passant) {
         // Left en passant
-        for (Square to : Shift<Direction::kNorthWest>(pawns) & en_passant) {
-          const Square from = to - 7;
-          move_list.Push(Move(from, to, MoveType::kEnPassant));
-        }
+        AddEnPassant<-7>(move_list,
+                         Shift<Direction::kNorthWest>(pawns) & en_passant);
         // Right en passant
-        for (Square to : Shift<Direction::kNorthEast>(pawns) & en_passant) {
-          const Square from = to - 9;
-          move_list.Push(Move(from, to, MoveType::kEnPassant));
-        }
+        AddEnPassant<-9>(move_list,
+                         Shift<Direction::kNorthEast>(pawns) & en_passant);
       }
     }
   } else {
@@ -398,61 +491,42 @@ void AddPawnMoves(const Board &board, MoveList &move_list) {
       // Single pushes
       const BitBoard pushed_pawns =
           Shift<Direction::kSouth>(non_promoting_pawns) & ~occupied;
-      for (Square to : pushed_pawns) {
-        const Square from = to + 8;
-        move_list.Push(Move(from, to));
-      }
+      AddPawnMoves<+8>(move_list, pushed_pawns);
       // Double pushes
-      for (Square to :
-           Shift<Direction::kSouth>(pushed_pawns & kRankMasks[kRank6]) &
-               ~occupied) {
-        const Square from = to + 16;
-        move_list.Push(Move(from, to));
-      }
+      AddPawnMoves<+16>(
+          move_list,
+          Shift<Direction::kSouth>(pushed_pawns & kRankMasks[kRank6]) &
+              ~occupied);
     }
 
     if (move_type & MoveGenType::kNoisy) {
       // Push promotions
-      for (Square to : Shift<Direction::kSouth>(promoting_pawns) & ~occupied) {
-        const Square from = to + 8;
-        AddPromotions(from, to, move_list);
-      }
+      AddPromotions<+8>(move_list,
+                        Shift<Direction::kSouth>(promoting_pawns) & ~occupied);
       // Left capture promotions
-      for (Square to :
-           Shift<Direction::kSouthEast>(promoting_pawns) & their_pieces) {
-        const Square from = to + 7;
-        AddPromotions(from, to, move_list);
-      }
+      AddPromotions<+7>(
+          move_list,
+          Shift<Direction::kSouthEast>(promoting_pawns) & their_pieces);
       // Right capture promotions
-      for (Square to :
-           Shift<Direction::kSouthWest>(promoting_pawns) & their_pieces) {
-        const Square from = to + 9;
-        AddPromotions(from, to, move_list);
-      }
+      AddPromotions<+9>(
+          move_list,
+          Shift<Direction::kSouthWest>(promoting_pawns) & their_pieces);
       // Left captures
-      for (Square to :
-           Shift<Direction::kSouthEast>(non_promoting_pawns) & their_pieces) {
-        const Square from = to + 7;
-        move_list.Push(Move(from, to));
-      }
+      AddPawnMoves<+7>(
+          move_list,
+          Shift<Direction::kSouthEast>(non_promoting_pawns) & their_pieces);
       // Right captures
-      for (Square to :
-           Shift<Direction::kSouthWest>(non_promoting_pawns) & their_pieces) {
-        const Square from = to + 9;
-        move_list.Push(Move(from, to));
-      }
+      AddPawnMoves<+9>(
+          move_list,
+          Shift<Direction::kSouthWest>(non_promoting_pawns) & their_pieces);
       // En passant captures
       if (en_passant) {
         // Left en passant
-        for (Square to : Shift<Direction::kSouthWest>(pawns) & en_passant) {
-          const Square from = to + 9;
-          move_list.Push(Move(from, to, MoveType::kEnPassant));
-        }
+        AddEnPassant<+9>(move_list,
+                         Shift<Direction::kSouthWest>(pawns) & en_passant);
         // Right en passant
-        for (Square to : Shift<Direction::kSouthEast>(pawns) & en_passant) {
-          const Square from = to + 7;
-          move_list.Push(Move(from, to, MoveType::kEnPassant));
-        }
+        AddEnPassant<+7>(move_list,
+                         Shift<Direction::kSouthEast>(pawns) & en_passant);
       }
     }
   }
@@ -477,9 +551,7 @@ MoveList GenerateMoves(const Board &board) {
   const Square king_square = state.King(state.turn).GetLsb();
   if (state.checkers.MoreThanOne()) {
     // Only king moves are legal if there's multiple pieces checking the king
-    for (Square to : KingAttacks(king_square) & targets) {
-      move_list.Push(Move(king_square, to));
-    }
+    AddMoves(move_list, king_square, KingAttacks(king_square) & targets);
     return move_list;
   }
 
@@ -487,32 +559,22 @@ MoveList GenerateMoves(const Board &board) {
 
   // Other piece moves
   for (Square from : state.Knights(state.turn) & ~state.pinned[state.turn]) {
-    for (Square to : KnightMoves(from) & targets) {
-      move_list.Push(Move(from, to));
-    }
+    AddMoves(move_list, from, KnightMoves(from) & targets);
   }
 
   for (Square from : state.Bishops(state.turn)) {
-    for (Square to : BishopMoves(from, occupied) & targets) {
-      move_list.Push(Move(from, to));
-    }
+    AddMoves(move_list, from, BishopMoves(from, occupied) & targets);
   }
 
   for (Square from : state.Rooks(state.turn)) {
-    for (Square to : RookMoves(from, occupied) & targets) {
-      move_list.Push(Move(from, to));
-    }
+    AddMoves(move_list, from, RookMoves(from, occupied) & targets);
   }
 
   for (Square from : state.Queens(state.turn)) {
-    for (Square to : QueenMoves(from, occupied) & targets) {
-      move_list.Push(Move(from, to));
-    }
+    AddQueenMoves(move_list, from, QueenMoves(from, occupied) & targets);
   }
 
-  for (Square to : KingAttacks(king_square) & targets) {
-    move_list.Push(Move(king_square, to));
-  }
+  AddMoves(move_list, king_square, KingAttacks(king_square) & targets);
 
   if constexpr (move_type & MoveGenType::kQuiet) {
     if (!state.checkers) {
