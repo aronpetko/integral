@@ -1069,13 +1069,13 @@ Score Searcher::PVSearch(Thread &thread,
       if (tt_move_excluded_score < new_beta) {
         const Score correction_value_margin =
             16 * std::abs(stack->correction) / 64;
-        const Score double_extend_margin = kSeDoubleMargin -
+        const Score double_extend_margin = kSeDoubleMargin +
                                            kSePvDoubleMargin * in_pv_node -
                                            correction_value_margin;
         const Score triple_extend_margin =
             kSeTripleMargin - correction_value_margin;
         // Extend more if the TT move is singular by a big margin
-        if (tt_move_excluded_score < double_extend_margin) {
+        if (tt_move_excluded_score < new_beta - double_extend_margin) {
           extensions =
               2 + (!in_pv_node && is_quiet &&
                    tt_move_excluded_score < new_beta - triple_extend_margin);
