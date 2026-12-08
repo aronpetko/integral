@@ -48,7 +48,8 @@ MovePicker::MovePicker(MovePickerType type,
       stage_(Stage::kTTMove),
       moves_idx_(0),
       see_threshold_(see_threshold),
-      force_evasions_(force_evasions) {}
+      force_evasions_(force_evasions),
+      skip_quiets_(false) {}
 
 Move MovePicker::Next() {
   const auto &state = board_.GetState();
@@ -91,33 +92,23 @@ Move MovePicker::Next() {
       return Move::NullMove();
     }
 
-    stage_ = Stage::kFirstKiller;
+    stage_ = skip_quiets_ ? Stage::kBadNoisys : Stage::kKiller;
+    moves_idx_ = 0;
   }
 
-  if (stage_ == Stage::kFirstKiller) {
-    stage_ = Stage::kSecondKiller;
-
-    if (stack_) {
-      const auto first_killer = stack_->killer_moves[0];
-      if (first_killer && first_killer != tt_move_ &&
-          !first_killer.IsNoisy(state) &&
-          board_.IsMovePseudoLegal(first_killer)) {
-        return first_killer;
-      }
-    }
-  }
-
-  if (stage_ == Stage::kSecondKiller) {
+  if (stage_ == Stage::kKiller) {
     stage_ = Stage::kGenerateQuiets;
 
-    if (stack_) {
-      const auto second_killer = stack_->killer_moves[1];
-      if (second_killer && second_killer != tt_move_ &&
-          !second_killer.IsNoisy(state) &&
-          board_.IsMovePseudoLegal(second_killer)) {
-        return second_killer;
-      }
+    const auto killer = stack_ ? stack_->killer_move : Move::NullMove();
+    if (killer && killer != tt_move_ && !killer.IsNoisy(state) &&
+        board_.IsMovePseudoLegal(killer)) {
+      return killer;
     }
+  }
+
+  // Quiets may have been skipped after the killer was returned
+  if (stage_ == Stage::kGenerateQuiets && skip_quiets_) {
+    stage_ = Stage::kBadNoisys;
   }
 
   if (stage_ == Stage::kGenerateQuiets) {
@@ -147,6 +138,7 @@ Move MovePicker::Next() {
 }
 
 void MovePicker::SkipQuiets() {
+  skip_quiets_ = true;
   if (stage_ == Stage::kQuiets) {
     stage_ = Stage::kBadNoisys;
     moves_idx_ = 0;
@@ -175,15 +167,16 @@ template <MoveGenType move_type>
 void MovePicker::GenerateAndScoreMoves(List<ScoredMove, kMaxMoves> &list) {
   const auto &state = board_.GetState();
 
-  const auto &killers = stack_->killer_moves;
-  const bool killer_0_noisy = killers[0].IsNoisy(state),
-             killer_1_noisy = killers[1].IsNoisy(state);
+  // The killer is only searched separately when it's quiet, so only filter it
+  // out of the quiets
+  const auto killer = move_type == MoveGenType::kQuiet && stack_
+                        ? stack_->killer_move
+                        : Move::NullMove();
 
   auto moves = move_gen::GenerateMoves<move_type>(board_);
   for (int i = 0; i < moves.Size(); i++) {
     auto move = moves[i];
-    if (move != tt_move_ && (killers[0] != move || killer_0_noisy) &&
-        (killers[1] != move || killer_1_noisy)) {
+    if (move != tt_move_ && move != killer) {
       list.Push({move, ScoreMove(move)});
     }
   }
