@@ -69,8 +69,6 @@ struct StackEntry {
   // Continuation-based heuristics entries for this move
   history::ContinuationEntry *continuation_entry;
   history::ContinuationCorrectionEntry *continuation_correction_entry;
-  // Most recent quiet move that caused a beta cutoff at this ply
-  Move killer_move;
   // Was in check at this ply
   bool in_check;
   // Threats
@@ -87,7 +85,6 @@ struct StackEntry {
         move(Move::NullMove()),
         excluded_tt_move(Move::NullMove()),
         continuation_entry(nullptr),
-        killer_move(Move::NullMove()),
         reduction(0) {}
 
   StackEntry() : StackEntry(0) {}

@@ -92,23 +92,9 @@ Move MovePicker::Next() {
       return Move::NullMove();
     }
 
-    stage_ = skip_quiets_ ? Stage::kBadNoisys : Stage::kKiller;
+    // Don't bother generating quiets if they were already skipped
+    stage_ = skip_quiets_ ? Stage::kBadNoisys : Stage::kGenerateQuiets;
     moves_idx_ = 0;
-  }
-
-  if (stage_ == Stage::kKiller) {
-    stage_ = Stage::kGenerateQuiets;
-
-    const auto killer = stack_ ? stack_->killer_move : Move::NullMove();
-    if (killer && killer != tt_move_ && !killer.IsNoisy(state) &&
-        board_.IsMovePseudoLegal(killer)) {
-      return killer;
-    }
-  }
-
-  // Quiets may have been skipped after the killer was returned
-  if (stage_ == Stage::kGenerateQuiets && skip_quiets_) {
-    stage_ = Stage::kBadNoisys;
   }
 
   if (stage_ == Stage::kGenerateQuiets) {
@@ -165,18 +151,10 @@ Move &MovePicker::SelectionSort(List<ScoredMove, kMaxMoves> &move_list,
 
 template <MoveGenType move_type>
 void MovePicker::GenerateAndScoreMoves(List<ScoredMove, kMaxMoves> &list) {
-  const auto &state = board_.GetState();
-
-  // The killer is only searched separately when it's quiet, so only filter it
-  // out of the quiets
-  const auto killer = move_type == MoveGenType::kQuiet && stack_
-                        ? stack_->killer_move
-                        : Move::NullMove();
-
   auto moves = move_gen::GenerateMoves<move_type>(board_);
   for (int i = 0; i < moves.Size(); i++) {
     auto move = moves[i];
-    if (move != tt_move_ && move != killer) {
+    if (move != tt_move_) {
       list.Push({move, ScoreMove(move)});
     }
   }

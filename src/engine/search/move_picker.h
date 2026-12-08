@@ -26,7 +26,6 @@ class MovePicker {
     kTTMove,
     kGenerateNoisys,
     kGoodNoisys,
-    kKiller,
     kGenerateQuiets,
     kQuiets,
     kBadNoisys,

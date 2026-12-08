@@ -726,8 +726,6 @@ Score Searcher::PVSearch(Thread &thread,
     opponent_worsening = stack->static_eval + (stack - 1)->static_eval > 1;
   }
 
-  (stack + 1)->killer_move = Move::NullMove();
-
   if (!in_pv_node && !stack->in_check && stack->eval < kTBWinInMaxPlyScore) {
     if (prev_stack->reduction >= kHindsightDepthReduction &&
         !stack->excluded_tt_move && !opponent_worsening) {
@@ -1159,11 +1157,6 @@ Score Searcher::PVSearch(Thread &thread,
         reduction -= kLmrComplexity;
       }
 
-      // Reduce less if this move is a killer move
-      if (move == stack->killer_move) {
-        reduction -= kLmrKillerMove;
-      }
-
       stack->reduction = reduction;
 
       // Scale reduction back down to an integer
@@ -1267,7 +1260,6 @@ Score Searcher::PVSearch(Thread &thread,
           const int bonus = history::HistoryBonus(history_depth);
           const int malus = history::HistoryPenalty(history_depth);
           if (is_quiet) {
-            stack->killer_move = move;
             history.UpdateQuietScore(state, stack, move, bonus);
             for (int i = 0; i < quiets.Size(); i++) {
               // Decay the malus for quiets searched later in the move ordering
