@@ -103,8 +103,15 @@ void Searcher::IterativeDeepening(Thread &thread) {
       int fail_high_count = 0;
 
       while (true) {
-        const Score score = PVSearch<NodeType::kPV>(
-            thread, depth - fail_high_count, alpha, beta, root_stack, false);
+        // Fail highs can lower the depth below 1 on early iterations, but
+        // never below 0, since PVSearch divides by depth + 1
+        const Score score =
+            PVSearch<NodeType::kPV>(thread,
+                                    std::max(0, depth - fail_high_count),
+                                    alpha,
+                                    beta,
+                                    root_stack,
+                                    false);
 
         thread.root_moves.SortNextMove(thread.pv_move_idx);
 
