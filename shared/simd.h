@@ -680,7 +680,7 @@ template <std::size_t N>
                                    0x80};
     uint8x16_t x = std::bit_cast<uint8x16_t>(v);
     uint8x16_t mask = vtstq_u8(x, x) & kLaneBits;
-    return static_cast<u16>(vaddv_u8(vget_high_u8(mask))) << 8 |
+    return static_cast<U16>(vaddv_u8(vget_high_u8(mask))) << 8 |
            vaddv_u8(vget_low_u8(mask));
   }
 #endif

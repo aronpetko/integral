@@ -660,8 +660,10 @@ Score Searcher::PVSearch(Thread &thread,
     stack->static_eval = stack->eval = raw_static_eval = kScoreNone;
     stack->eval_complexity = 0;
   } else if (!stack->excluded_tt_move) {
-    raw_static_eval =
-        tt_static_eval != kScoreNone ? tt_static_eval : eval::Evaluate(board);
+    raw_static_eval = tt_static_eval != kScoreNone ? tt_static_eval
+                    : stack->threats
+                        ? QuiescentSearch<node_type>(thread, alpha, beta, stack)
+                        : eval::Evaluate(board);
 
     // Save the static eval in the TT if we have nothing yet
     if (!tt_hit) {

@@ -1,10 +1,12 @@
 #include "move_gen.h"
-
-#include <immintrin.h>
-
 #include <bit>
 
 #include "../../shared/simd.h"
+
+#if !BUILD_HAS_NEON
+#include <immintrin.h>
+#endif
+
 #include "../magics/attacks.h"
 #include "../magics/precomputed.h"
 #include "bitboard.h"
