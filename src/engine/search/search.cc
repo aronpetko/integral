@@ -654,6 +654,8 @@ Score Searcher::PVSearch(Thread &thread,
     }
   }
 
+  stack->threats = state.threats;
+
   // Approximate the current evaluation at this node
   Score raw_static_eval;
   if (stack->in_check) {
@@ -705,8 +707,6 @@ Score Searcher::PVSearch(Thread &thread,
     history.pawn_history->Update(
         board.GetStateHistory().Back(), prev_stack->move, bonus);
   }
-
-  stack->threats = state.threats;
 
   // This condition is dependent on if the side to move's static evaluation
   // has improved in the past two or four plies. It also used as a metric for
