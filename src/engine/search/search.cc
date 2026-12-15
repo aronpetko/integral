@@ -678,20 +678,19 @@ Score Searcher::PVSearch(Thread &thread,
           tt_entry, new_tt_entry, zobrist_key, stack->ply, in_pv_node);
     }
 
-    stack->static_eval =
-        stack->threats ? QuiescentSearch<node_type>(thread, alpha, beta, stack)
-                       : AdjustStaticEval(raw_static_eval, thread, stack);
+    const Score static_eval = AdjustStaticEval(raw_static_eval, thread, stack);
 
-    // Adjust eval depending on if we can use the score stored in the TT
+    // Prefer a usable TT score, otherwise use QS
     if (tt_hit && std::abs(tt_entry->score) < kTBWinInMaxPlyScore &&
-        tt_entry->CanUseScore(stack->static_eval, stack->static_eval)) {
+        tt_entry->CanUseScore(static_eval, static_eval)) {
       stack->eval =
           TranspositionTableEntry::CorrectScore(tt_entry->score, stack->ply);
     } else {
-      stack->eval = stack->static_eval;
+      stack->eval = QuiescentSearch<node_type>(thread, alpha, beta, stack);
     }
 
-    stack->eval_complexity = std::abs(stack->static_eval - raw_static_eval);
+    stack->static_eval = static_eval;
+    stack->eval_complexity = std::abs(static_eval - raw_static_eval);
   }
 
   const auto &prev_stack = stack - 1;
