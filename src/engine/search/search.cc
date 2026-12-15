@@ -660,10 +660,8 @@ Score Searcher::PVSearch(Thread &thread,
     stack->static_eval = stack->eval = raw_static_eval = kScoreNone;
     stack->eval_complexity = 0;
   } else if (!stack->excluded_tt_move) {
-    raw_static_eval = tt_static_eval != kScoreNone ? tt_static_eval
-                    : stack->threats
-                        ? QuiescentSearch<node_type>(thread, alpha, beta, stack)
-                        : eval::Evaluate(board);
+    raw_static_eval =
+        tt_static_eval != kScoreNone ? tt_static_eval : eval::Evaluate(board);
 
     // Save the static eval in the TT if we have nothing yet
     if (!tt_hit) {
@@ -678,7 +676,9 @@ Score Searcher::PVSearch(Thread &thread,
           tt_entry, new_tt_entry, zobrist_key, stack->ply, in_pv_node);
     }
 
-    stack->static_eval = AdjustStaticEval(raw_static_eval, thread, stack);
+    stack->static_eval =
+        stack->threats ? QuiescentSearch<node_type>(thread, alpha, beta, stack)
+                       : AdjustStaticEval(raw_static_eval, thread, stack);
 
     // Adjust eval depending on if we can use the score stored in the TT
     if (tt_hit && std::abs(tt_entry->score) < kTBWinInMaxPlyScore &&
