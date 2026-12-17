@@ -986,7 +986,7 @@ Score Searcher::PVSearch(Thread &thread,
 
       // Bad Noisy Futility Pruning: Stop searching losing captures at
       // near-leaf nodes when even winning the captured piece can't raise alpha
-      if (move_picker.GetStage() == MovePicker::Stage::kBadNoisys &&
+      if (!is_quiet && move_picker.GetStage() == MovePicker::Stage::kMixed &&
           move.GetType() != MoveType::kPromotion && !stack->in_check &&
           lmr_depth <= kBadNoisyFutPruneDepth) {
         const auto captured =
@@ -1006,7 +1006,7 @@ Score Searcher::PVSearch(Thread &thread,
           is_quiet ? kHistThreshBase + kHistThreshMult * depth
                    : kCaptHistThreshBase + kCaptHistThreshMult * depth;
       if (depth <= kHistPruneDepth && stack->history_score <= history_margin) {
-        move_picker.SkipQuiets();
+        if (is_quiet) move_picker.SkipQuiets();
         continue;
       }
 
