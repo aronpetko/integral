@@ -98,7 +98,12 @@ class Listener {
   std::map<std::string_view, Option, CaseInsensitive> options_;
 };
 
-inline Listener listener;
+inline Listener &GetListener() {
+  static Listener instance;
+  return instance;
+}
+
+inline Listener &listener = GetListener();
 
 void AcceptCommands(int arg_count, char **args);
 

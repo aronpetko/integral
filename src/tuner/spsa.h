@@ -33,7 +33,7 @@ class Tunable {
     if (disabled) return;
 
     if constexpr (std::is_same_v<T, int>) {
-      uci::listener.AddOption<uci::OptionVisibility::kPublic>(
+      uci::GetListener().AddOption<uci::OptionVisibility::kPublic>(
           name, value, min, max, [this](uci::Option &option) {
             value_ = option.GetValue<int>();
           });
@@ -47,7 +47,7 @@ class Tunable {
                    learning_rate_);
 #endif
     } else if constexpr (std::is_same_v<T, double>) {
-      uci::listener.AddOption<uci::OptionVisibility::kPublic>(
+      uci::GetListener().AddOption<uci::OptionVisibility::kPublic>(
           name, std::to_string(value), [this](uci::Option &option) {
             value_ = std::stod(option.GetValue<std::string>());
           });
