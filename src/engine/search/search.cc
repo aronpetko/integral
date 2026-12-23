@@ -69,7 +69,7 @@ void Searcher::IterativeDeepening(Thread &thread) {
   constexpr bool regular_search = type == SearchType::kRegular;
 
   const auto root_stack = &thread.stack.Front();
-  thread.root_moves = RootMoveList(thread.board);
+  thread.root_moves.Generate(thread.board);
 
   const int multi_pv =
       std::min(uci::listener.GetOption("MultiPV")->GetValue<int>(),
@@ -732,6 +732,11 @@ Score Searcher::PVSearch(Thread &thread,
     if (prev_stack->reduction >= kHindsightDepthReduction &&
         !stack->excluded_tt_move && !opponent_worsening) {
       ++depth;
+    }
+
+    if (prev_stack->reduction <= 3072 && !stack->excluded_tt_move &&
+        depth >= 3 && stack->static_eval + prev_stack->static_eval >= 150) {
+      --depth;
     }
 
     // Reverse (Static) Futility Pruning: Cutoff if we think the position

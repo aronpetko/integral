@@ -60,6 +60,11 @@ class List {
     count_ = 0;
   }
 
+  template <class F>
+  inline void UnsafeWrite(F &&f) {
+    count_ += f(&container_[count_]);
+  }
+
  private:
   std::array<T, length> container_;
   std::int32_t count_ = 0;
