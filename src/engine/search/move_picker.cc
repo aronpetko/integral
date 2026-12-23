@@ -31,7 +31,13 @@ TUNABLE(kRookMinorThreatScoreNeg, 13432, 5000, 20000, false);
 TUNABLE(kMinorPawnThreatScorePos, 8031, 3000, 12000, false);
 TUNABLE(kMinorPawnThreatScoreNeg, 8670, 3000, 12000, false);
 
+TUNABLE(kHangingPieceBonus, 20, 0, 40, false);
+TUNABLE(kLastMoveThreatBonus, 20, 0, 40, false);
+TUNABLE(kSoleDefenderPenalty, 40, 0, 80, false);
+
 TUNABLE(kDirectCheckBonus, 2044, 512, 6144, false);
+TUNABLE(kDirectCheckSeeThreshold, -75, -150, 0, false);
+TUNABLE(kDirectCheckPenalty, 30000, 10000, 50000, false);
 
 MovePicker::MovePicker(MovePickerType type,
                        Board &board,
@@ -182,12 +188,17 @@ void MovePicker::GenerateAndScoreMoves(List<ScoredMove, kMaxMoves> &list) {
   QuietThreats threats;
   if constexpr (move_type == MoveGenType::kQuiet) {
     threats.defended.fill(kNoSquare);
+
     for (Square sq : state.KinglessOccupied(state.turn) & state.threats) {
       const auto defenders = move_gen::GetAttackersTo(state, sq, state.turn);
+
       if (!defenders) {
         threats.hanging.SetBit(sq);
       } else if (!defenders.MoreThanOne()) {
+        // If we're the only defender of several attacked pieces, keep the
+        // most valuable one
         auto &target = threats.defended[defenders.GetLsb()];
+
         if (target == kNoSquare ||
             *kPieceScores[state.GetPieceType(sq)] >
                 *kPieceScores[state.GetPieceType(target)]) {
@@ -198,6 +209,7 @@ void MovePicker::GenerateAndScoreMoves(List<ScoredMove, kMaxMoves> &list) {
 
     const auto last = (stack_ - 1)->move;
     const auto them = FlipColor(state.turn);
+
     if (last && state.Occupied(them).IsSet(last.GetTo())) {
       const auto sq = last.GetTo();
       threats.attacked_by_last = move_gen::GetPieceAttacks(
@@ -249,6 +261,7 @@ int MovePicker::ScoreMove(Move &move, const QuietThreats &threats) {
 
   int threat_score = 0;
   const auto piece = state.GetPieceType(from);
+
   switch (piece) {
     case kQueen:
       if (rook_threats.IsSet(from)) threat_score += kQueenRookThreatScorePos;
@@ -267,21 +280,35 @@ int MovePicker::ScoreMove(Move &move, const QuietThreats &threats) {
       break;
   }
 
+  // Penalize checks that lose material
   if (board_.MoveGivesDirectCheck(move)) {
-    threat_score +=
-        eval::StaticExchange(move, -75, state) ? kDirectCheckBonus : -30000;
+    threat_score += eval::StaticExchange(move, kDirectCheckSeeThreshold, state)
+                      ? kDirectCheckBonus
+                      : -kDirectCheckPenalty;
   }
 
-  threat_score +=
-      20 * *kPieceScores[piece] *
-      (threats.hanging.IsSet(from) + threats.attacked_by_last.IsSet(from));
+  // Try moving hanging pieces and pieces attacked by the last move earlier
+  const int piece_value = *kPieceScores[piece];
 
+  if (threats.hanging.IsSet(from)) {
+    threat_score += kHangingPieceBonus * piece_value;
+  }
+
+  if (threats.attacked_by_last.IsSet(from)) {
+    threat_score += kLastMoveThreatBonus * piece_value;
+  }
+
+  // Penalize leaving an attacked piece undefended
   const auto target = threats.defended[from];
+
   if (target != kNoSquare && move.GetType() != MoveType::kCastle) {
     const auto occupied = state.Occupied() ^ BitBoard::FromSquare(from);
-    if (!move_gen::GetPieceAttacks(to, piece, state.turn, occupied)
-             .IsSet(target)) {
-      threat_score -= 40 * *kPieceScores[state.GetPieceType(target)];
+    const auto attacks =
+        move_gen::GetPieceAttacks(to, piece, state.turn, occupied);
+
+    if (!attacks.IsSet(target)) {
+      threat_score -=
+          kSoleDefenderPenalty * *kPieceScores[state.GetPieceType(target)];
     }
   }
 
