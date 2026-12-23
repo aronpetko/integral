@@ -14,12 +14,9 @@ void Accumulator::SetFromState(const BoardState& state) {
   stack_[head_idx_].previous_state = nullptr;
   for (const Color color : {Color::kBlack, Color::kWhite}) {
     auto& accumulator = stack_[head_idx_];
-    const auto& psqt = RefreshBucketCache(state, color, true);
+    accumulator.perspectives[color] = RefreshBucketCache(state, color, true);
     accumulator.updated[color] = true;
     accumulator.kings[color] = state.King(color).GetLsb();
-    accumulator.threat_perspectives[color].Refresh(
-        psqt, state, color, accumulator.kings[color]);
-    accumulator.threat_updated_squares = 0;
   }
 }
 
@@ -92,7 +89,6 @@ void Accumulator::PushChanges(const BoardState& previous_state,
   entry.psqt_change = psqt_change;
   entry.updated[Color::kBlack] = false;
   entry.updated[Color::kWhite] = false;
-  entry.threat_updated_squares = psqt_change.UpdatedSquares();
   entry.previous_state = &previous_state;
 
   // Update king positions if necessary
@@ -108,100 +104,33 @@ void Accumulator::PushChanges(const BoardState& previous_state,
 }
 
 void Accumulator::ApplyChanges(const BoardState& current_state) {
-  // Find the most recent up-to-date accumulator for each perspective
-  std::array<int, 2> last_updated{};
   for (const Color perspective : {Color::kWhite, Color::kBlack}) {
+    // Find the most recent up-to-date accumulator for this perspective
     int iter = head_idx_;
     while (!stack_[iter].updated[perspective]) {
       --iter;
     }
-    last_updated[perspective] = iter;
-  }
 
-  // Walk the nodes only once, so that the threat rows of a node shared by both
-  // perspectives are only built once
-  ThreatAccumulatorChange threat_change;
-  const auto earliest =
-      std::min(last_updated[Color::kWhite], last_updated[Color::kBlack]);
+    for (; iter != head_idx_; ++iter) {
+      const int dirty_idx = iter + 1;
+      auto& dirty_accumulator = stack_[dirty_idx];
+      const auto& clean_accumulator = stack_[iter];
 
-  for (int iter = earliest; iter != head_idx_; ++iter) {
-    const int dirty_idx = iter + 1;
-    auto& dirty_accumulator = stack_[dirty_idx];
-    const auto& clean_accumulator = stack_[iter];
-    bool threat_changes_accumulated = false;
-
-    // Entries only store the state their move was made from, so the placement
-    // after a move is read off the entry above it, or the live board state at
-    // the head of the stack
-    const BoardState& clean_state = *dirty_accumulator.previous_state;
-    const BoardState& dirty_state = dirty_idx == head_idx_
-                                      ? current_state
-                                      : *stack_[dirty_idx + 1].previous_state;
-
-    for (const Color perspective : {Color::kWhite, Color::kBlack}) {
-      // This perspective was already up to date at this point in the stack
-      if (iter < last_updated[perspective]) {
-        continue;
-      }
-
-      const auto clean_king = clean_accumulator.kings[perspective];
       const auto dirty_king = dirty_accumulator.kings[perspective];
-
-      // If king crosses the E-file, refresh the threat features
-      if (NeedThreatRefresh(clean_king, dirty_king)) {
-        dirty_accumulator.threat_perspectives[perspective].Refresh(
-            RefreshBucketCache(dirty_state, perspective),
-            dirty_state,
-            perspective,
-            dirty_king);
+      if (NeedRefresh(
+              perspective, clean_accumulator.kings[perspective], dirty_king)) {
+        // Entries only store the state their move was made from, so the
+        // placement after a move is read off the entry above it, or the live
+        // board state at the head of the stack
+        const BoardState& dirty_state =
+            dirty_idx == head_idx_ ? current_state
+                                   : *stack_[dirty_idx + 1].previous_state;
+        dirty_accumulator.perspectives[perspective] =
+            RefreshBucketCache(dirty_state, perspective);
       } else {
-        // Accumulate the changes in threats only once per "move", not per
-        // perspective
-        if (!threat_changes_accumulated) {
-          threat_changes_accumulated = true;
-          threat_change.Clear();
-          threat_change.UpdateThreatsForMove(clean_state,
-                                             dirty_accumulator.psqt_change);
-          threat_change.UpdatePawnPairsForSquares<false>(
-              clean_state, dirty_accumulator.threat_updated_squares);
-          threat_change.UpdatePawnPairsForSquares<true>(
-              dirty_state, dirty_accumulator.threat_updated_squares);
-        }
-
-        std::array<I16 const*, 2> psqt_adds, psqt_subs;
-        int num_psqt_adds = 0, num_psqt_subs = 0;
-        if (NeedRefresh(perspective, clean_king, dirty_king)) {
-          psqt_subs[num_psqt_subs++] =
-              &RefreshBucketCache(clean_state, perspective)[0];
-          psqt_adds[num_psqt_adds++] =
-              &RefreshBucketCache(dirty_state, perspective)[0];
-        } else {
-          const auto& change = dirty_accumulator.psqt_change;
-          const auto row = [&](const FeatureData& feature) {
-            return PsqtFeaturePolicy::FeatureRow(feature.square,
-                                                 dirty_king,
-                                                 feature.piece,
-                                                 feature.color,
-                                                 perspective)
-                .data();
-          };
-          psqt_adds[num_psqt_adds++] = row(change.add_0);
-          psqt_subs[num_psqt_subs++] = row(change.sub_0);
-          if (change.type != PsqtAccumulatorChange::kNormal) {
-            psqt_subs[num_psqt_subs++] = row(change.sub_1);
-            if (change.type == PsqtAccumulatorChange::kCastle) {
-              psqt_adds[num_psqt_adds++] = row(change.add_1);
-            }
-          }
-        }
-
-        dirty_accumulator.threat_perspectives[perspective].ApplyChange(
-            clean_accumulator.threat_perspectives[perspective],
-            threat_change,
-            psqt_adds.data(),
-            num_psqt_adds,
-            psqt_subs.data(),
-            num_psqt_subs,
+        dirty_accumulator.perspectives[perspective].ApplyChange(
+            clean_accumulator.perspectives[perspective],
+            dirty_accumulator.psqt_change,
             perspective,
             dirty_king);
       }
@@ -215,15 +144,12 @@ void Accumulator::ApplyChanges(const BoardState& current_state) {
 bool Accumulator::NeedRefresh(Color perspective,
                               Square old_king,
                               Square new_king) const {
-  if (NeedThreatRefresh(old_king, new_king)) {
+  // Crossing the E-file mirrors the board
+  if ((old_king.File() >= kFileE) != (new_king.File() >= kFileE)) {
     return true;
   }
   return GetKingBucket(old_king, perspective) !=
          GetKingBucket(new_king, perspective);
-}
-
-bool Accumulator::NeedThreatRefresh(Square old_king, Square new_king) {
-  return (old_king.File() >= kFileE) != (new_king.File() >= kFileE);
 }
 
 void Accumulator::IncrementHead() {

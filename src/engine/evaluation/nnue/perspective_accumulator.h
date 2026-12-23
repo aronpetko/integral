@@ -111,12 +111,12 @@ class PerspectiveAccumulator {
                    int num_wide_adds,
                    I16 const* const* wide_subs,
                    int num_wide_subs) {
-    // We process the accumulation of size kWidth elements, in chunks of
-    // kBlockVecs SIMD registers, to avoid unnecessary loads and stores
-    // from register spills.
-    constexpr int kBlockVecs = 8;
     // Always accumulate in i16
     constexpr int kElementsPerVec = simd::kVectorBytes / sizeof(I16);
+    // We process the accumulation of size kWidth elements, in chunks of
+    // kBlockVecs SIMD registers, to avoid unnecessary loads and stores
+    // from register spills. Small networks can be narrower than 8 registers.
+    constexpr int kBlockVecs = std::min(8, kWidth / kElementsPerVec);
     constexpr int kElementsPerBlock = kElementsPerVec * kBlockVecs;
     constexpr int kBlockCount = kWidth / kElementsPerBlock;
 

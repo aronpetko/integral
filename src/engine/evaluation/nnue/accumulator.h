@@ -3,18 +3,15 @@
 
 #include "perspective_accumulator.h"
 #include "psqt_accumulator.h"
-#include "threat_accumulator.h"
 
 namespace nnue {
 
 struct AccumulatorEntry {
   alignas(simd::kAlignment)
-      std::array<ThreatPerspectiveAccumulator, 2> threat_perspectives;
+      std::array<PsqtPerspectiveAccumulator, 2> perspectives;
   PsqtAccumulatorChange psqt_change;
   std::array<Square, 2> kings;
   std::array<bool, 2> updated;
-  // The squares the move into this node changed the occupant of
-  BitBoard threat_updated_squares;
   // The board state this entry's move was made from
   const BoardState* previous_state;
 };
@@ -30,10 +27,6 @@ struct BucketCacheEntry {
   }
 
   void Reset();
-};
-
-struct PerspectiveView {
-  ThreatPerspectiveAccumulator& threat;
 };
 
 class Accumulator {
@@ -54,9 +47,6 @@ class Accumulator {
   [[nodiscard]] bool NeedRefresh(Color perspective,
                                  Square old_king,
                                  Square new_king) const;
-  // Threat rows are only keyed on whether the king is mirrored, so a king
-  // bucket change on its own doesn't invalidate them.
-  [[nodiscard]] static bool NeedThreatRefresh(Square old_king, Square new_king);
 
   void IncrementHead();
   void UndoMove() {
@@ -65,9 +55,9 @@ class Accumulator {
 
   [[nodiscard]] int GetOutputBucket(const BoardState& state) const;
 
-  [[nodiscard]] PerspectiveView operator[](int perspective) {
-    auto& entry = stack_[head_idx_];
-    return {entry.threat_perspectives[perspective]};
+  [[nodiscard]] const PsqtPerspectiveAccumulator& operator[](
+      int perspective) const {
+    return stack_[head_idx_].perspectives[perspective];
   }
 
  private:

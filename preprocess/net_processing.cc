@@ -14,7 +14,6 @@ std::unique_ptr<nnue::Network> ProcessNetwork(
     network->hmc_weights[h] = raw_network->hmc_weights[h];
   }
   network->feature_biases = raw_network->feature_biases;
-  network->threat_weights = raw_network->threat_weights;
 
 #if BUILD_HAS_SIMD and !defined(SPARSE_PERMUTE)
   using Block128 = simd::Vector<I16, 8>;
@@ -49,17 +48,6 @@ std::unique_ptr<nnue::Network> ProcessNetwork(
     for (int j = 0; j < kNumRegs; j++) regs[j] = hmc[i + j];
 
     for (int j = 0; j < kNumRegs; j++) hmc[i + j] = regs[simd::kPackusOrder[j]];
-  }
-
-  // Same 8-element granularity as the FT weights, but I8 rows -> 8-byte blocks.
-  auto threats = reinterpret_cast<U64*>(&network->threat_weights);
-  std::array<U64, kNumRegs> threat_regs;
-  for (std::size_t i = 0; i < nnue::arch::kThreatPawnPairFeatureCount *
-                                  nnue::arch::kL1Size / kWeightsPerBlock;
-       i += kNumRegs) {
-    for (int j = 0; j < kNumRegs; j++) threat_regs[j] = threats[i + j];
-    for (int j = 0; j < kNumRegs; j++)
-      threats[i + j] = threat_regs[simd::kPackusOrder[j]];
   }
 #endif
 
