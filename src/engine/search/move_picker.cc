@@ -179,17 +179,43 @@ void MovePicker::GenerateAndScoreMoves(List<ScoredMove, kMaxMoves> &list) {
   const bool killer_0_noisy = killers[0].IsNoisy(state),
              killer_1_noisy = killers[1].IsNoisy(state);
 
+  QuietThreats threats;
+  if constexpr (move_type == MoveGenType::kQuiet) {
+    threats.defended.fill(kNoSquare);
+    for (Square sq : state.KinglessOccupied(state.turn) & state.threats) {
+      const auto defenders = move_gen::GetAttackersTo(state, sq, state.turn);
+      if (!defenders) {
+        threats.hanging.SetBit(sq);
+      } else if (!defenders.MoreThanOne()) {
+        auto &target = threats.defended[defenders.GetLsb()];
+        if (target == kNoSquare ||
+            *kPieceScores[state.GetPieceType(sq)] >
+                *kPieceScores[state.GetPieceType(target)]) {
+          target = sq;
+        }
+      }
+    }
+
+    const auto last = (stack_ - 1)->move;
+    const auto them = FlipColor(state.turn);
+    if (last && state.Occupied(them).IsSet(last.GetTo())) {
+      const auto sq = last.GetTo();
+      threats.attacked_by_last = move_gen::GetPieceAttacks(
+          sq, state.GetPieceType(sq), them, state.Occupied());
+    }
+  }
+
   auto moves = move_gen::GenerateMoves<move_type>(board_);
   for (int i = 0; i < moves.Size(); i++) {
     auto move = moves[i];
     if (move != tt_move_ && (killers[0] != move || killer_0_noisy) &&
         (killers[1] != move || killer_1_noisy)) {
-      list.Push({move, ScoreMove(move)});
+      list.Push({move, ScoreMove(move, threats)});
     }
   }
 }
 
-int MovePicker::ScoreMove(Move &move) {
+int MovePicker::ScoreMove(Move &move, const QuietThreats &threats) {
   const auto from = move.GetFrom();
   const auto to = move.GetTo();
 
@@ -222,7 +248,8 @@ int MovePicker::ScoreMove(Move &move) {
   const BitBoard rook_threats = minor_threats | state.threatened_by[kRook];
 
   int threat_score = 0;
-  switch (state.GetPieceType(from)) {
+  const auto piece = state.GetPieceType(from);
+  switch (piece) {
     case kQueen:
       if (rook_threats.IsSet(from)) threat_score += kQueenRookThreatScorePos;
       if (rook_threats.IsSet(to)) threat_score -= kQueenRookThreatScoreNeg;
@@ -240,7 +267,23 @@ int MovePicker::ScoreMove(Move &move) {
       break;
   }
 
-  threat_score += kDirectCheckBonus * board_.MoveGivesDirectCheck(move);
+  if (board_.MoveGivesDirectCheck(move)) {
+    threat_score +=
+        eval::StaticExchange(move, -75, state) ? kDirectCheckBonus : -30000;
+  }
+
+  threat_score +=
+      20 * *kPieceScores[piece] *
+      (threats.hanging.IsSet(from) + threats.attacked_by_last.IsSet(from));
+
+  const auto target = threats.defended[from];
+  if (target != kNoSquare && move.GetType() != MoveType::kCastle) {
+    const auto occupied = state.Occupied() ^ BitBoard::FromSquare(from);
+    if (!move_gen::GetPieceAttacks(to, piece, state.turn, occupied)
+             .IsSet(target)) {
+      threat_score -= 40 * *kPieceScores[state.GetPieceType(target)];
+    }
+  }
 
   // Order moves that caused a beta cutoff by their own history score
   // The higher the depth this move caused a cutoff the more likely it move will
