@@ -31,13 +31,9 @@ TUNABLE(kRookMinorThreatScoreNeg, 13432, 5000, 20000, false);
 TUNABLE(kMinorPawnThreatScorePos, 8031, 3000, 12000, false);
 TUNABLE(kMinorPawnThreatScoreNeg, 8670, 3000, 12000, false);
 
-TUNABLE(kHangingPieceBonus, 20, 0, 40, false);
-TUNABLE(kLastMoveThreatBonus, 20, 0, 40, false);
-TUNABLE(kSoleDefenderPenalty, 40, 0, 80, false);
+TUNABLE(kHangingPieceBonus, 5, 0, 20, false);
 
 TUNABLE(kDirectCheckBonus, 2044, 512, 6144, false);
-TUNABLE(kDirectCheckSeeThreshold, -75, -150, 0, false);
-TUNABLE(kDirectCheckPenalty, 30000, 10000, 50000, false);
 
 MovePicker::MovePicker(MovePickerType type,
                        Board &board,
@@ -185,35 +181,12 @@ void MovePicker::GenerateAndScoreMoves(List<ScoredMove, kMaxMoves> &list) {
   const bool killer_0_noisy = killers[0].IsNoisy(state),
              killer_1_noisy = killers[1].IsNoisy(state);
 
-  QuietThreats threats;
+  BitBoard hanging;
   if constexpr (move_type == MoveGenType::kQuiet) {
-    threats.defended.fill(kNoSquare);
-
     for (Square sq : state.KinglessOccupied(state.turn) & state.threats) {
-      const auto defenders = move_gen::GetAttackersTo(state, sq, state.turn);
-
-      if (!defenders) {
-        threats.hanging.SetBit(sq);
-      } else if (!defenders.MoreThanOne()) {
-        // If we're the only defender of several attacked pieces, keep the
-        // most valuable one
-        auto &target = threats.defended[defenders.GetLsb()];
-
-        if (target == kNoSquare ||
-            *kPieceScores[state.GetPieceType(sq)] >
-                *kPieceScores[state.GetPieceType(target)]) {
-          target = sq;
-        }
+      if (!move_gen::GetAttackersTo(state, sq, state.turn)) {
+        hanging.SetBit(sq);
       }
-    }
-
-    const auto last = (stack_ - 1)->move;
-    const auto them = FlipColor(state.turn);
-
-    if (last && state.Occupied(them).IsSet(last.GetTo())) {
-      const auto sq = last.GetTo();
-      threats.attacked_by_last = move_gen::GetPieceAttacks(
-          sq, state.GetPieceType(sq), them, state.Occupied());
     }
   }
 
@@ -222,12 +195,12 @@ void MovePicker::GenerateAndScoreMoves(List<ScoredMove, kMaxMoves> &list) {
     auto move = moves[i];
     if (move != tt_move_ && (killers[0] != move || killer_0_noisy) &&
         (killers[1] != move || killer_1_noisy)) {
-      list.Push({move, ScoreMove(move, threats)});
+      list.Push({move, ScoreMove(move, hanging)});
     }
   }
 }
 
-int MovePicker::ScoreMove(Move &move, const QuietThreats &threats) {
+int MovePicker::ScoreMove(Move &move, BitBoard hanging) {
   const auto from = move.GetFrom();
   const auto to = move.GetTo();
 
@@ -280,37 +253,12 @@ int MovePicker::ScoreMove(Move &move, const QuietThreats &threats) {
       break;
   }
 
-  // Penalize checks that lose material
-  if (board_.MoveGivesDirectCheck(move)) {
-    threat_score += eval::StaticExchange(move, kDirectCheckSeeThreshold, state)
-                      ? kDirectCheckBonus
-                      : -kDirectCheckPenalty;
+  // Try moving attacked and undefended pieces earlier
+  if (hanging.IsSet(from)) {
+    threat_score += *kPieceScores[piece] * kHangingPieceBonus;
   }
 
-  // Try moving hanging pieces and pieces attacked by the last move earlier
-  const int piece_value = *kPieceScores[piece];
-
-  if (threats.hanging.IsSet(from)) {
-    threat_score += kHangingPieceBonus * piece_value;
-  }
-
-  if (threats.attacked_by_last.IsSet(from)) {
-    threat_score += kLastMoveThreatBonus * piece_value;
-  }
-
-  // Penalize leaving an attacked piece undefended
-  const auto target = threats.defended[from];
-
-  if (target != kNoSquare && move.GetType() != MoveType::kCastle) {
-    const auto occupied = state.Occupied() ^ BitBoard::FromSquare(from);
-    const auto attacks =
-        move_gen::GetPieceAttacks(to, piece, state.turn, occupied);
-
-    if (!attacks.IsSet(target)) {
-      threat_score -=
-          kSoleDefenderPenalty * *kPieceScores[state.GetPieceType(target)];
-    }
-  }
+  threat_score += kDirectCheckBonus * board_.MoveGivesDirectCheck(move);
 
   // Order moves that caused a beta cutoff by their own history score
   // The higher the depth this move caused a cutoff the more likely it move will

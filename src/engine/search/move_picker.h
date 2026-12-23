@@ -55,12 +55,7 @@ class MovePicker {
   template <MoveGenType move_type>
   void GenerateAndScoreMoves(List<ScoredMove, kMaxMoves> &list);
 
-  struct QuietThreats {
-    BitBoard hanging, attacked_by_last;
-    SquareTable<Square> defended;
-  };
-
-  int ScoreMove(Move &move, const QuietThreats &threats);
+  int ScoreMove(Move &move, BitBoard hanging);
 
  private:
   Board &board_;
