@@ -1321,7 +1321,10 @@ Score Searcher::PVSearch(Thread &thread,
   if (!best_move && prev_stack->move && !prev_stack->capture_move &&
       prev_stack->move.GetType() != MoveType::kPromotion) {
     constexpr int kPcmHistoryBonusScale = 1024;
-    const auto history_bonus = history::HistoryBonus(depth);
+
+    auto history_bonus = history::HistoryBonus(depth);
+    history_bonus -= prev_stack->history_score / 128;
+
     const auto quiet_history_bonus =
         kPcmQuietHistoryWeight * history_bonus / kPcmHistoryBonusScale;
     const auto pawn_history_bonus =
