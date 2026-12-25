@@ -60,9 +60,8 @@ TUNABLE_STEP(kLmpDiv, 3016, 2048, 4608, false, 128);
 TUNABLE_STEP(kLmpImprovingDiv, 1986, 1024, 3584, false, 128);
 
 TUNABLE(kFutPruneDepth, 12, 6, 12, true);
-TUNABLE_STEP(kFutMarginBase, 131, 100, 250, false, 20);
+TUNABLE_STEP(kFutMarginBase, 100, 50, 250, false, 20);
 TUNABLE_STEP(kFutMarginMult, 83, 50, 200, false, 5);
-TUNABLE(kFutMarginHistDiv, 124, 32, 256, false);
 
 TUNABLE(kBadNoisyFutPruneDepth, 5, 3, 10, true);
 TUNABLE_STEP(kBadNoisyFutMarginBase, 100, 0, 200, false, 15);
