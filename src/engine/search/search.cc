@@ -1044,7 +1044,9 @@ Score Searcher::PVSearch(Thread &thread,
                  history.continuation_history->GetScore(
                      state, tt_move, stack - 1) +
                  history.continuation_history->GetScore(
-                     state, tt_move, stack - 2);
+                     state, tt_move, stack - 2) +
+                 history.continuation_history->GetScore(
+                     state, tt_move, stack - 4);
         }
       }();
       const auto beta_margin = kSeBetaMargin * depth / 16;
