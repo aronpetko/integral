@@ -80,7 +80,6 @@ TUNABLE(kCaptHistThreshMult, -1735, -3000, -1000, false);
 
 TUNABLE(kLmrHistDiv, 11680, 5000, 15000, true);
 TUNABLE(kLmrCaptHistDiv, 11008, 5000, 15000, true);
-TUNABLE(kLmrComplexityDiff, 70, 5, 150, false);
 
 TUNABLE(kDoDeeperBase, 29, 10, 60, false);
 TUNABLE(kDoDeeperMult, 33, 16, 64, false);
@@ -101,7 +100,7 @@ TUNABLE_STEP(kLmrGivesCheck, 928, 512, 2048, false, 150);
 TUNABLE_STEP(kLmrHistQuiet, 712, 512, 2048, false, 150);
 TUNABLE_STEP(kLmrHistCapture, 1195, 512, 2048, false, 150);
 TUNABLE_STEP(kLmrNotImproving, 934, 512, 2048, false, 150);
-TUNABLE_STEP(kLmrComplexity, 696, 512, 2048, false, 150);
+TUNABLE_STEP(kLmrCorrection, 1024, 0, 2048, false, 150);
 TUNABLE_STEP(kLmrFirstKillerMove, 858, 512, 2048, false, 150);
 TUNABLE_STEP(kLmrSecondKillerMove, 947, 512, 2048, false, 150);
 TUNABLE_STEP(kLmrRoundingCutoff, 579, 512, 2048, false, 120);

@@ -236,8 +236,10 @@ void Searcher::IterativeDeepening(Thread &thread) {
 #endif
 
   // Adjust based on prior search scores in similar positions
+  const Score uncorrected_eval = static_eval;
   static_eval = thread.history.correction_history->CorrectStaticEval(
       state, stack, static_eval);
+  stack->eval_correction = std::abs(static_eval - uncorrected_eval);
 
 #ifndef DATAGEN
   // Adjust based on proximity to a fifty-move-rule draw
@@ -659,6 +661,7 @@ Score Searcher::PVSearch(Thread &thread,
   if (stack->in_check) {
     stack->static_eval = stack->eval = raw_static_eval = kScoreNone;
     stack->eval_complexity = 0;
+    stack->eval_correction = 0;
   } else if (!stack->excluded_tt_move) {
     raw_static_eval =
         tt_static_eval != kScoreNone ? tt_static_eval : eval::Evaluate(board);
@@ -1154,10 +1157,8 @@ Score Searcher::PVSearch(Thread &thread,
         reduction += kLmrNotImproving;
       }
 
-      // Reduce less if the static evaluation has been corrected a lot
-      if (stack->eval_complexity > kLmrComplexityDiff) {
-        reduction -= kLmrComplexity;
-      }
+      // Reduce less the more correction history adjusted the static evaluation
+      reduction -= stack->eval_correction * kLmrCorrection / 256;
 
       // Reduce less if this move is a killer move
       if (move == stack->killer_moves[0]) {

@@ -57,6 +57,8 @@ struct StackEntry {
   I32 ply;
   // Scores at this ply
   Score static_eval, eval, score, eval_complexity;
+  // Magnitude of the correction history adjustment to the static eval
+  Score eval_correction;
   I64 history_score;
   // Best moves following down this ply
   PVLine pv;
@@ -95,6 +97,7 @@ struct StackEntry {
         static_eval(kScoreNone),
         eval(kScoreNone),
         eval_complexity(0),
+        eval_correction(0),
         history_score(0),
         move(Move::NullMove()),
         excluded_tt_move(Move::NullMove()),
