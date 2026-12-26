@@ -31,7 +31,8 @@ class CaptureHistory {
   }
 
  private:
-  MultiArray<I16, kNumColors, kNumPieceTypes, kSquareCount, kNumPieceTypes>
+  // captured can be none if move is promotion
+  MultiArray<I16, kNumColors, kNumPieceTypes, kSquareCount, kNumPieceTypes + 1>
       table_;
 };
 
