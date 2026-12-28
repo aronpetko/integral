@@ -127,8 +127,10 @@ bool TimedLimiter::ShouldStop(Move best_move, int depth, Thread& thread) {
 
   double score_change_factor =
       kScoreChangeBase +
-      kSearchScoreCoeff * search_score_diff * (search_score_diff > 0) +
-      kPreviousScoreCoeff * previous_score_diff * (previous_score_diff > 0);
+      kSearchScoreCoeff / kScoreGranularity * search_score_diff *
+          (search_score_diff > 0) +
+      kPreviousScoreCoeff / kScoreGranularity * previous_score_diff *
+          (previous_score_diff > 0);
   score_change_factor = std::max<double>(
       kScoreChangeMin, std::min<double>(kScoreChangeMax, score_change_factor));
 

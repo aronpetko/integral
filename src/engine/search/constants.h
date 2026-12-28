@@ -11,41 +11,41 @@ TUNABLE_STEP(kLmrTactBase, -0.3678144681772606, -1.0, 0.5, false, 0.08);
 TUNABLE_STEP(kLmrTactDiv, 2.84359161051046, 1.0, 4.0, false, 0.08);
 
 TUNABLE(kAspWindowDepth, 4, 2, 8, true);
-TUNABLE_STEP(kAspWindowDelta, 10, 1, 50, false, 1);
+TUNABLE_SCORE_STEP(kAspWindowDelta, 10, 1, 50, false, 1);
 TUNABLE_STEP(kAspWindowGrowth, 1.4121308397398828, 0.1, 2.0, false, 0.03);
-TUNABLE(kAspWindowScoreDiv, 16001, 8192, 32768, false);
+TUNABLE_SCORE(kAspWindowScoreDiv, 16001, 8192, 32768, false);
 TUNABLE_STEP(kAspBetaLerpFactor, 0.4495672216959034, 0.0, 1.0, false, 0.1);
 
 TUNABLE_STEP(kQsCutoffLerpFactor, 0.2689526611425705, 0.0, 1.0, false, 0.1);
 TUNABLE_STEP(kQsFailHighLerpFactor, 0.6352580812382164, 0.0, 1.0, false, 0.1);
-TUNABLE_STEP(kQsFutMargin, 187, 20, 300, false, 20);
+TUNABLE_SCORE_STEP(kQsFutMargin, 187, 20, 300, false, 20);
 
 TUNABLE(kEvalHistUpdateMult, 60, 20, 100, false);
 TUNABLE(kEvalHistUpdateMin, 97, 5, 500, false);
 TUNABLE(kEvalHistUpdateMax, 124, 5, 500, false);
-TUNABLE_STEP(kEvalHistUpdateBias, 1, 0, 50, false, 5);
+TUNABLE_SCORE_STEP(kEvalHistUpdateBias, 1, 0, 50, false, 5);
 
 TUNABLE_STEP(kHindsightDepthReduction, 4003, 2048, 6144, false, 512);
 
 TUNABLE(kRevFutDepth, 11, 4, 10, true);
-TUNABLE_STEP(kRevFutMargin, 50, 50, 150, false, 5);
-TUNABLE_STEP(kRevFutImprovingMargin, 95, 20, 150, false, 5);
-TUNABLE_STEP(kRevFutOppEasyCaptureMargin, 89, 20, 150, false, 5);
-TUNABLE_STEP(kRevFutOppWorseningMargin, 28, 5, 70, false, 4);
-TUNABLE_STEP(kRevFutMinMargin, 9, 5, 100, false, 10);
+TUNABLE_SCORE_STEP(kRevFutMargin, 50, 50, 150, false, 5);
+TUNABLE_SCORE_STEP(kRevFutImprovingMargin, 95, 20, 150, false, 5);
+TUNABLE_SCORE_STEP(kRevFutOppEasyCaptureMargin, 89, 20, 150, false, 5);
+TUNABLE_SCORE_STEP(kRevFutOppWorseningMargin, 28, 5, 70, false, 4);
+TUNABLE_SCORE_STEP(kRevFutMinMargin, 9, 5, 100, false, 10);
 TUNABLE_STEP(kRevFutComplexityMargin, 9, 1, 64, false, 10);
 TUNABLE_STEP(kRevFutLerpFactor, 0.5425908596819143, 0.0, 1.0, false, 0.05);
 TUNABLE(kRevFutHistoryDiv, 605, 200, 800, false);
 
 TUNABLE(kRazoringDepth, 4, 1, 8, true);
-TUNABLE_STEP(kRazoringMult, 392, 200, 600, false, 20);
-TUNABLE_STEP(kRazoringNotImproving, 415, 200, 600, false, 20);
+TUNABLE_SCORE_STEP(kRazoringMult, 392, 200, 600, false, 20);
+TUNABLE_SCORE_STEP(kRazoringNotImproving, 415, 200, 600, false, 20);
 
-TUNABLE_STEP(kNmpBetaBase, 152, 50, 200, false, 15);
-TUNABLE_STEP(kNmpBetaMult, 7, 5, 50, false, 5);
+TUNABLE_SCORE_STEP(kNmpBetaBase, 152, 50, 200, false, 15);
+TUNABLE_SCORE_STEP(kNmpBetaMult, 7, 5, 50, false, 5);
 TUNABLE(kNmpRedBase, 4, 1, 5, true);
 TUNABLE(kNmpRedDiv, 3, 2, 8, true);
-TUNABLE(kNmpEvalDiv, 171, 100, 300, false);
+TUNABLE_SCORE(kNmpEvalDiv, 171, 100, 300, false);
 
 TUNABLE(kIirDepth, 4, 2, 8, true);
 
@@ -60,16 +60,16 @@ TUNABLE_STEP(kLmpDiv, 3016, 2048, 4608, false, 128);
 TUNABLE_STEP(kLmpImprovingDiv, 1986, 1024, 3584, false, 128);
 
 TUNABLE(kFutPruneDepth, 12, 6, 12, true);
-TUNABLE_STEP(kFutMarginBase, 131, 100, 250, false, 20);
-TUNABLE_STEP(kFutMarginMult, 83, 50, 200, false, 5);
+TUNABLE_SCORE_STEP(kFutMarginBase, 131, 100, 250, false, 20);
+TUNABLE_SCORE_STEP(kFutMarginMult, 83, 50, 200, false, 5);
 TUNABLE(kFutMarginHistDiv, 124, 32, 256, false);
 
 TUNABLE(kBadNoisyFutPruneDepth, 5, 3, 10, true);
-TUNABLE_STEP(kBadNoisyFutMarginBase, 100, 0, 200, false, 15);
-TUNABLE_STEP(kBadNoisyFutMarginMult, 150, 50, 250, false, 10);
+TUNABLE_SCORE_STEP(kBadNoisyFutMarginBase, 100, 0, 200, false, 15);
+TUNABLE_SCORE_STEP(kBadNoisyFutMarginMult, 150, 50, 250, false, 10);
 
-TUNABLE(kSeeQuietThresh, -27, -150, -5, false);
-TUNABLE(kSeeNoisyThresh, -94, -150, -5, false);
+TUNABLE_SCORE(kSeeQuietThresh, -27, -150, -5, false);
+TUNABLE_SCORE(kSeeNoisyThresh, -94, -150, -5, false);
 TUNABLE(kSeePruneHistDiv, 138, 50, 300, false);
 
 TUNABLE(kHistPruneDepth, 5, 3, 8, true);
@@ -80,18 +80,18 @@ TUNABLE(kCaptHistThreshMult, -1735, -3000, -1000, false);
 
 TUNABLE(kLmrHistDiv, 11680, 5000, 15000, true);
 TUNABLE(kLmrCaptHistDiv, 11008, 5000, 15000, true);
-TUNABLE(kLmrComplexityDiff, 70, 5, 150, false);
+TUNABLE_SCORE(kLmrComplexityDiff, 70, 5, 150, false);
 
-TUNABLE(kDoDeeperBase, 29, 10, 60, false);
-TUNABLE(kDoDeeperMult, 33, 16, 64, false);
-TUNABLE(kDoShallowerBase, 6, 0, 50, false);
+TUNABLE_SCORE(kDoDeeperBase, 29, 10, 60, false);
+TUNABLE_SCORE(kDoDeeperMult, 33, 16, 64, false);
+TUNABLE_SCORE(kDoShallowerBase, 6, 0, 50, false);
 
 TUNABLE(kSeDepth, 5, 6, 12, true);
 TUNABLE_STEP(kSeDepthReduction, 7, 0, 30, false, 1);
-TUNABLE_STEP(kSeBetaMargin, 17, 0, 32, false, 1);
-TUNABLE_STEP(kSeDoubleMargin, 8, 0, 50, false, 1);
-TUNABLE_STEP(kSePvDoubleMargin, 136, 0, 300, false, 30);
-TUNABLE_STEP(kSeTripleMargin, 55, 20, 250, false, 10);
+TUNABLE_SCORE_STEP(kSeBetaMargin, 17, 0, 32, false, 1);
+TUNABLE_SCORE_STEP(kSeDoubleMargin, 8, 0, 50, false, 1);
+TUNABLE_SCORE_STEP(kSePvDoubleMargin, 136, 0, 300, false, 30);
+TUNABLE_SCORE_STEP(kSeTripleMargin, 55, 20, 250, false, 10);
 TUNABLE_STEP(kSeDepthExtensionDepth, 13, 0, 20, false, 1);
 
 TUNABLE_STEP(kLmrNonPvNode, 623, 512, 2048, false, 150);
@@ -107,11 +107,11 @@ TUNABLE_STEP(kLmrSecondKillerMove, 947, 512, 2048, false, 150);
 TUNABLE_STEP(kLmrRoundingCutoff, 579, 512, 2048, false, 120);
 
 TUNABLE(kProbcutDepth, 5, 1, 10, true);
-TUNABLE(kProbcutBetaDelta, 215, 50, 300, false);
+TUNABLE_SCORE(kProbcutBetaDelta, 215, 50, 300, false);
 
 TUNABLE(kTTCutoffNodeDepth, 4, 1, 10, true);
 
-TUNABLE_STEP(kHistoryBonusMargin, 45, 5, 120, false, 10);
+TUNABLE_SCORE_STEP(kHistoryBonusMargin, 45, 5, 120, false, 10);
 
 TUNABLE_STEP(kPcmQuietHistoryWeight, 1047, 512, 2048, false, 128);
 TUNABLE_STEP(kPcmPawnHistoryWeight, 497, 64, 2048, false, 64);

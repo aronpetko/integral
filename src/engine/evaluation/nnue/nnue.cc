@@ -282,7 +282,8 @@ Score Evaluate(Board &board) {
 
   const auto l3_output =
       simd::ReduceAdd(result_sums) + network->l3_biases[bucket];
-  return static_cast<Score>(l3_output * arch::kEvalScale);
+  return static_cast<Score>(l3_output *
+                            (arch::kEvalScale * kScoreGranularity));
 
 #else
   // Activate the feature layer via pair-wise CReLU multiplication
@@ -357,7 +358,8 @@ Score Evaluate(Board &board) {
       network->l3_biases[bucket] + simd::ReduceAdd(result_sums);
 
   // Scale output
-  return static_cast<Score>(l3_output * arch::kEvalScale);
+  return static_cast<Score>(l3_output *
+                            (arch::kEvalScale * kScoreGranularity));
 #endif
 }
 

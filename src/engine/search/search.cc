@@ -128,7 +128,7 @@ void Searcher::IterativeDeepening(Thread &thread) {
 
           // Spend less time searching as we expand the search window, unless
           // we're absolutely winning
-          if (alpha < 2000 && fail_high_count < 2) {
+          if (alpha < 2000 * kScoreGranularity && fail_high_count < 2) {
             ++fail_high_count;
           }
         } else {
@@ -232,7 +232,8 @@ void Searcher::IterativeDeepening(Thread &thread) {
       *eval::kSeePieceScores[kBishop] * state.Bishops().PopCount() +
       *eval::kSeePieceScores[kRook] * state.Rooks().PopCount() +
       *eval::kSeePieceScores[kQueen] * state.Queens().PopCount();
-  static_eval = static_eval * (kMaterialScaleBase + material_phase) / 32768;
+  static_eval = static_eval *
+                (kMaterialScaleBase + material_phase / kScoreGranularity) / 32768;
 #endif
 
   // Adjust based on prior search scores in similar positions
@@ -695,7 +696,8 @@ Score Searcher::PVSearch(Thread &thread,
       !prev_stack->in_check && !stack->in_check) {
     const I32 their_loss =
         stack->static_eval + prev_stack->static_eval - kEvalHistUpdateBias;
-    const I32 bonus = std::clamp<I32>(-kEvalHistUpdateMult * their_loss / 10,
+    const I32 bonus = std::clamp<I32>(-kEvalHistUpdateMult * their_loss /
+                                          (10 * kScoreGranularity),
                                       -kEvalHistUpdateMin,
                                       kEvalHistUpdateMax);
     history.quiet_history->Update(
@@ -723,7 +725,8 @@ Score Searcher::PVSearch(Thread &thread,
 
   if (!stack->in_check) {
     improving = past_stack && stack->static_eval > past_stack->static_eval;
-    opponent_worsening = stack->static_eval + (stack - 1)->static_eval > 1;
+    opponent_worsening =
+        stack->static_eval + (stack - 1)->static_eval > kScoreGranularity;
   }
 
   (stack + 1)->ClearKillerMoves();
@@ -735,7 +738,9 @@ Score Searcher::PVSearch(Thread &thread,
     }
 
     if (prev_stack->reduction <= 3072 && !stack->excluded_tt_move &&
-        depth >= 3 && stack->static_eval + prev_stack->static_eval >= 150) {
+        depth >= 3 &&
+        stack->static_eval + prev_stack->static_eval >=
+            150 * kScoreGranularity) {
       --depth;
     }
 
@@ -750,7 +755,7 @@ Score Searcher::PVSearch(Thread &thread,
           (improving && opponent_easy_capture) * kRevFutOppEasyCaptureMargin -
           opponent_worsening * kRevFutOppWorseningMargin +
           stack->eval_complexity * kRevFutComplexityMargin / 32 +
-          (stack - 1)->history_score / kRevFutHistoryDiv;
+          (stack - 1)->history_score * kScoreGranularity / kRevFutHistoryDiv;
       if (stack->eval - std::max<int>(futility_margin, kRevFutMinMargin) >=
           beta) {
         return std::lerp(stack->eval, beta, kRevFutLerpFactor);
@@ -761,7 +766,8 @@ Score Searcher::PVSearch(Thread &thread,
     // do a quiescent search to determine if we should prune
     const int razoring_margin =
         kRazoringMult * depth - !improving * kRazoringNotImproving;
-    if (!stack->excluded_tt_move && depth <= kRazoringDepth && alpha < 2000 &&
+    if (!stack->excluded_tt_move && depth <= kRazoringDepth &&
+        alpha < 2000 * kScoreGranularity &&
         stack->static_eval + razoring_margin < alpha) {
       const Score razoring_score =
           QuiescentSearch<NodeType::kNonPV>(thread, alpha, alpha + 1, stack);
@@ -976,7 +982,7 @@ Score Searcher::PVSearch(Thread &thread,
       const int futility_margin =
           kFutMarginBase +
           kFutMarginMult * lmr_fractional_depth / kLmrDepthScale +
-          stack->history_score / kFutMarginHistDiv;
+          stack->history_score * kScoreGranularity / kFutMarginHistDiv;
       if (lmr_depth <= kFutPruneDepth && !stack->in_check && is_quiet &&
           stack->static_eval + futility_margin <= alpha &&
           !board.MoveGivesDirectCheck(move)) {
@@ -1017,7 +1023,7 @@ Score Searcher::PVSearch(Thread &thread,
           return kSeeQuietThresh * lmr_depth * lmr_depth;
         }
         return kSeeNoisyThresh * depth -
-               stack->history_score / kSeePruneHistDiv;
+               stack->history_score * kScoreGranularity / kSeePruneHistDiv;
       }();
       if (move_picker.GetStage() > MovePicker::Stage::kGoodNoisys &&
           !eval::StaticExchange(move, see_threshold, state)) {
@@ -1051,7 +1057,9 @@ Score Searcher::PVSearch(Thread &thread,
       const auto new_beta =
           tt_entry->score -
           (beta_margin +
-           std::clamp(tt_move_history / 1024, -beta_margin, beta_margin));
+           std::clamp(tt_move_history * kScoreGranularity / 1024,
+                      -beta_margin,
+                      beta_margin));
 
       stack->excluded_tt_move = tt_move;
       const Score tt_move_excluded_score = PVSearch<NodeType::kNonPV>(
@@ -1541,7 +1549,11 @@ std::pair<Score, Move> Searcher::DataGenStart(std::unique_ptr<Thread> &thread,
   const auto best_move = thread->root_moves.Empty()
                            ? RootMove(Move::NullMove(), kScoreNone)
                            : thread->root_moves[0];
-  return {best_move.score * (board_.GetState().turn == Color::kBlack ? -1 : 1),
+  // Data generation expects scores in the network's output scale
+  const Score score = std::abs(best_move.score) < kTBWinInMaxPlyScore
+                        ? best_move.score / kScoreGranularity
+                        : best_move.score;
+  return {score * (board_.GetState().turn == Color::kBlack ? -1 : 1),
           best_move.move};
 }
 

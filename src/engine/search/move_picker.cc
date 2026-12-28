@@ -78,7 +78,10 @@ Move MovePicker::Next() {
       moves_idx_++;
 
       const bool loses_material = !eval::StaticExchange(
-          move, see_threshold_ - history_score / kSeeNoisyHistoryDiv, state);
+          move,
+          see_threshold_ -
+              history_score * kScoreGranularity / kSeeNoisyHistoryDiv,
+          state);
       if (!loses_material && !move.IsUnderPromotion()) {
         return move;
       }

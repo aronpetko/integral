@@ -6,11 +6,11 @@
 
 namespace eval {
 
-TUNABLE(kSeePawnScore, 105, 50, 150, false);
-TUNABLE(kSeeKnightScore, 373, 200, 400, false);
-TUNABLE(kSeeBishopScore, 387, 200, 400, false);
-TUNABLE(kSeeRookScore, 593, 400, 600, false);
-TUNABLE(kSeeQueenScore, 1231, 700, 1500, false);
+TUNABLE_SCORE(kSeePawnScore, 105, 50, 150, false);
+TUNABLE_SCORE(kSeeKnightScore, 373, 200, 400, false);
+TUNABLE_SCORE(kSeeBishopScore, 387, 200, 400, false);
+TUNABLE_SCORE(kSeeRookScore, 593, 400, 600, false);
+TUNABLE_SCORE(kSeeQueenScore, 1231, 700, 1500, false);
 TUNABLE(kSeeKingScore, 0, 0, 0, true);  // Always 0
 TUNABLE(kSeeNoneScore, 0, 0, 0, true);  // Always 0
 
@@ -40,7 +40,8 @@ constexpr std::array kAs = {
           material_constant +
       kAs[3];
   return static_cast<Score>(
-      std::round(100.0 * static_cast<double>(score) / wdl_param));
+      std::round(100.0 * static_cast<double>(score) /
+                 (wdl_param * kScoreGranularity)));
 }
 
 [[nodiscard]] static bool IsMateScore(int evaluation) {

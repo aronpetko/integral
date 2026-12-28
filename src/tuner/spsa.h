@@ -5,6 +5,7 @@
 #include <type_traits>
 
 #include "../engine/uci/uci.h"
+#include "../utils/types.h"
 
 // #define SPSA_TUNE
 #define PRINT_SPSA_INPUTS
@@ -95,5 +96,21 @@ class Tunable {
 template <typename T>
 using Tunable = T;
 #endif
+
+// Tunables measured in score units, which scale with kScoreGranularity
+#define TUNABLE_SCORE(name, value, min, max, disabled) \
+  TUNABLE(name,                                        \
+          (value) * kScoreGranularity,                 \
+          (min) * kScoreGranularity,                   \
+          (max) * kScoreGranularity,                   \
+          disabled)
+
+#define TUNABLE_SCORE_STEP(name, value, min, max, disabled, step) \
+  TUNABLE_STEP(name,                                              \
+               (value) * kScoreGranularity,                       \
+               (min) * kScoreGranularity,                         \
+               (max) * kScoreGranularity,                         \
+               disabled,                                          \
+               (step) * kScoreGranularity)
 
 #endif  // INTEGRAL_SPSA_H
