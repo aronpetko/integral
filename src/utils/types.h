@@ -321,7 +321,7 @@ class ScorePair {
   return ScorePair(middle_game, end_game);
 }
 
-constexpr Score kScoreGranularity = 2;
+constexpr Score kScoreGranularity = 4;
 
 const Score kDrawScore = 0;
 const Score kMateScore = std::numeric_limits<I16>::max() - 1;
