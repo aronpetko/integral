@@ -294,8 +294,71 @@ template <typename V>
   return Clamp(v, ElementOf<V>{0}, q);
 }
 
+#if BUILD_HAS_SSE41 && !defined(__FMA__)
+namespace detail {
+
+// a * b + c with a single rounding, for two floats widened to doubles. The
+// product is exact in double, so the result only differs from a fused
+// multiply-add when the double sum lands exactly on a midpoint between two
+// floats while the exact sum does not. In that case the sum is nudged one
+// double ulp toward the exact sum before narrowing. Results below the normal
+// float range (2^-126) are not corrected; network values stay far above it.
+[[nodiscard]] inline __m128 FusedMultiplyAddPd(__m128d a,
+                                               __m128d b,
+                                               __m128d c) {
+  const __m128d product = _mm_mul_pd(a, b);
+  const __m128d sum = _mm_add_pd(product, c);
+
+  // The low 29 mantissa bits are the ones dropped when narrowing to float
+  const __m128i bits = _mm_castpd_si128(sum);
+  const __m128i dropped =
+      _mm_and_si128(bits, _mm_set1_epi64x((I64{1} << 29) - 1));
+  const __m128i at_midpoint =
+      _mm_cmpeq_epi64(dropped, _mm_set1_epi64x(I64{1} << 28));
+  if (_mm_testz_si128(at_midpoint, at_midpoint)) return _mm_cvtpd_ps(sum);
+
+  // TwoSum: sum + error is exactly product + c
+  const __m128d c_part = _mm_sub_pd(sum, product);
+  const __m128d error =
+      _mm_add_pd(_mm_sub_pd(product, _mm_sub_pd(sum, c_part)),
+                 _mm_sub_pd(c, c_part));
+  const __m128i inexact =
+      _mm_castpd_si128(_mm_cmpneq_pd(error, _mm_setzero_pd()));
+
+  // +1 moves the sum away from zero and -1 toward zero, so step toward zero
+  // when the error has the opposite sign
+  const __m128i opposite_signs = _mm_shuffle_epi32(
+      _mm_srai_epi32(_mm_xor_si128(bits, _mm_castpd_si128(error)), 31),
+      _MM_SHUFFLE(3, 3, 1, 1));
+  const __m128i step = _mm_or_si128(opposite_signs, _mm_set1_epi64x(1));
+  const __m128i nudged = _mm_add_epi64(
+      bits, _mm_and_si128(step, _mm_and_si128(at_midpoint, inexact)));
+
+  return _mm_cvtpd_ps(_mm_castsi128_pd(nudged));
+}
+
+}  // namespace detail
+#endif
+
+// Float lanes always use a fused multiply-add. Builds with FMA hardware let
+// the compiler contract a * b + c, so builds without it must compute the
+// same single-rounded result, or their evaluations (and bench) drift.
 template <typename V>
 [[nodiscard]] inline V MultiplyAdd(V a, V b, V c) {
+#if BUILD_HAS_SSE41 && !defined(__FMA__)
+  if constexpr (std::is_same_v<ElementOf<V>, float> && kLanesOf<V> == 4) {
+    const auto va = std::bit_cast<__m128>(a);
+    const auto vb = std::bit_cast<__m128>(b);
+    const auto vc = std::bit_cast<__m128>(c);
+    const __m128 lo = detail::FusedMultiplyAddPd(
+        _mm_cvtps_pd(va), _mm_cvtps_pd(vb), _mm_cvtps_pd(vc));
+    const __m128 hi =
+        detail::FusedMultiplyAddPd(_mm_cvtps_pd(_mm_movehl_ps(va, va)),
+                                   _mm_cvtps_pd(_mm_movehl_ps(vb, vb)),
+                                   _mm_cvtps_pd(_mm_movehl_ps(vc, vc)));
+    return std::bit_cast<V>(_mm_movelh_ps(lo, hi));
+  }
+#endif
   return a * b + c;
 }
 
@@ -435,11 +498,20 @@ template <typename V>
   return sum;
 }
 
+// Folds the halves of the array together until one vector is left, so the
+// lanes are summed in the same order as one wide vector's halving reduction.
+// That keeps float results identical across vector widths.
 template <typename V, std::size_t Count>
 [[nodiscard]] inline ElementOf<V> ReduceAdd(const std::array<V, Count>& vs) {
-  V acc = vs[0];
-  for (std::size_t i = 1; i < Count; ++i) acc += vs[i];
-  return ReduceAdd(acc);
+  static_assert(std::has_single_bit(Count));
+  if constexpr (Count == 1) {
+    return ReduceAdd(vs[0]);
+  } else {
+    std::array<V, Count / 2> folded;
+    for (std::size_t i = 0; i < Count / 2; ++i)
+      folded[i] = vs[i] + vs[i + Count / 2];
+    return ReduceAdd(folded);
+  }
 }
 
 #if BUILD_HAS_AVX512
