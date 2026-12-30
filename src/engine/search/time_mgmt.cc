@@ -7,6 +7,9 @@ namespace search {
 
 TUNABLE(kStabilityBase, 1.232044615542811, 0.5, 2.0, true);
 TUNABLE(kStabilitySlope, 0.053606823646481394, 0.02, 0.07, true);
+TUNABLE(kScoreStabilityBase, 1.2, 1.0, 1.5, true);
+TUNABLE(kScoreStabilitySlope, 0.04, 0.01, 0.08, true);
+TUNABLE(kScoreStabilityMargin, 10, 5, 30, true);
 TUNABLE(kScoreChangeBase, 0.12629154205276114, 0.05, 0.2, true);
 TUNABLE(kSearchScoreCoeff, 0.023107992566090252, 0.01, 0.04, true);
 TUNABLE(kPreviousScoreCoeff, 0.025299252497434234, 0.01, 0.04, true);
@@ -81,7 +84,8 @@ TimedLimiter::TimedLimiter(int time_left, int increment, int move_time)
       increment_(increment),
       move_time_(move_time),
       previous_best_move_(Move::NullMove()),
-      best_move_stability_(0) {
+      best_move_stability_(0),
+      score_stability_(0) {
   if (time_left) {
     CalculateLimits();
   }
@@ -116,6 +120,17 @@ bool TimedLimiter::ShouldStop(Move best_move, int depth, Thread& thread) {
       kStabilityBase - kStabilitySlope * best_move_stability_;
 
   const Score best_score = thread.scores[depth];
+
+  // Keep track of how many iterations in a row the score has barely moved
+  if (std::abs(best_score - thread.scores[depth - 1]) > kScoreStabilityMargin) {
+    score_stability_ = 0;
+  } else if (score_stability_ < 10) {
+    score_stability_++;
+  }
+
+  const double score_stability_factor =
+      kScoreStabilityBase - kScoreStabilitySlope * score_stability_;
+
   Score search_score_diff = thread.scores[depth - 3] - best_score;
   Score previous_score_diff = thread.previous_score - thread.scores[depth];
 
@@ -140,7 +155,8 @@ bool TimedLimiter::ShouldStop(Move best_move, int depth, Thread& thread) {
       percent_nodes_not_best * kNodeFactorSlope + kNodeFactorIntercept);
 
   return TimeElapsed() >= allocated_time_ * stability_factor *
-                              score_change_factor * node_count_factor;
+                              score_stability_factor * score_change_factor *
+                              node_count_factor;
 }
 
 bool TimedLimiter::TimesUp(U64 nodes_searched) {
@@ -150,6 +166,7 @@ bool TimedLimiter::TimesUp(U64 nodes_searched) {
 void TimedLimiter::Start() {
   start_time_ = GetCurrentTimeMilliseconds();
   nodes_spent_.fill(0);
+  score_stability_ = 0;
 }
 
 void TimedLimiter::Stop() {

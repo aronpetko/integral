@@ -117,6 +117,7 @@ class TimedLimiter : public TimeLimiter {
   TimeStamp start_time_, end_time_;
   Move previous_best_move_;
   int best_move_stability_;
+  int score_stability_;
   std::array<U64, 4096> nodes_spent_;
 };
 
