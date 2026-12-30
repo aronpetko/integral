@@ -9,7 +9,7 @@ TUNABLE(kStabilityBase, 1.232044615542811, 0.5, 2.0, true);
 TUNABLE(kStabilitySlope, 0.053606823646481394, 0.02, 0.07, true);
 TUNABLE(kScoreStabilityBase, 1.08, 1.0, 1.5, true);
 TUNABLE(kScoreStabilitySlope, 0.02, 0.01, 0.08, true);
-TUNABLE(kScoreStabilityMarginBase, 10, 5, 30, true);
+TUNABLE(kScoreStabilityMarginBase, 30, 5, 30, true);
 TUNABLE(kScoreStabilityMarginDiv, 32, 16, 128, true);
 TUNABLE(kScoreChangeBase, 0.12629154205276114, 0.05, 0.2, true);
 TUNABLE(kSearchScoreCoeff, 0.023107992566090252, 0.01, 0.04, true);
